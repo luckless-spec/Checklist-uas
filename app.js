@@ -2,7 +2,7 @@ import { FORMS, FORM_BY_ID, MATRICE, MAVIC } from './schema.js';
 import { listOps, getOp, putOp, delOp, getKV, setKV } from './db.js';
 import { openSignaturePad } from './signature.js';
 import { parseCoords, formatCoords, formatEnaire, toMerc, fromMerc } from './geo.js';
-import { queryZones, classify, zoneTitle, ENAIRE_EXPORT } from './enaire.js';
+import { queryZones, classify, zoneTitle, ENAIRE_EXPORT, ENAIRE_ENP, exportUrl } from './enaire.js';
 import { renderMap } from './mapshot.js';
 import { buildFormPdf, mergePdfs } from './pdfexport.js';
 
@@ -415,7 +415,7 @@ function airspaceHtml(form, f) {
 }
 function zonesHtml(a) {
   return `<div class="zones"><div class="shdr"><span class="lbl">Zonas geográficas UAS en el radio de ${a.radius} m (texto oficial ENAIRE)</span></div>
-    ${a.zones.length ? a.zones.map((z) => `<details><summary><b>${esc(zoneTitle(z))}</b>${z.capa !== 'aero' ? ` <small>[${esc(z.capaEtiqueta)}]</small>` : ''}${z.centerInside ? '' : ' <small>(en parte del radio)</small>'}</summary><p>${esc(z.message).replace(/\n/g, '<br>')}</p></details>`).join('')
+    ${a.zones.length ? a.zones.map((z) => `<details><summary><b>${esc(zoneTitle(z))}</b>${z.capa !== 'aero' ? ` <small>[${esc(z.capaEtiqueta)}]</small>` : ''}${z.centerInside === false ? ' <small>(en parte del radio)</small>' : ''}</summary><p>${esc(z.message).replace(/\n/g, '<br>')}</p></details>`).join('')
       : '<p class="muted">No se han identificado zonas geográficas UAS en el radio indicado.</p>'}
     <p class="muted small">Consulta: ${new Date(a.zonesAt).toLocaleString('es-ES')} · Fuente: ENAIRE (servAIS). Información orientativa: compruebe siempre drones.enaire.es y los NOTAM.</p></div>`;
 }
@@ -607,15 +607,16 @@ function pickOnMap(start, radius) {
     const base = L.tileLayer('https://tms-ign-base.idee.es/1.0.0/IGNBaseTodo/{z}/{x}/{-y}.jpeg', { maxZoom: 19, maxNativeZoom: 17, attribution: '© IGN' });
     const pnoa = L.tileLayer('https://tms-pnoa-ma.idee.es/1.0.0/pnoa-ma/{z}/{x}/{-y}.jpeg', { maxZoom: 20, maxNativeZoom: 19, attribution: '© IGN PNOA' });
     base.addTo(map);
-    let overlay = null;
+    let overlays = [];
     const zonesToggle = { on: true };
     function refreshZones() {
-      if (overlay) { map.removeLayer(overlay); overlay = null; }
+      overlays.forEach((o) => map.removeLayer(o)); overlays = [];
       if (!zonesToggle.on) return;
       const b = map.getBounds(), sz = map.getSize();
       const sw = toMerc(b.getSouth(), b.getWest()), ne = toMerc(b.getNorth(), b.getEast());
-      const url = `${ENAIRE_EXPORT}?bbox=${sw.x},${sw.y},${ne.x},${ne.y}&bboxSR=3857&imageSR=3857&size=${sz.x},${sz.y}&format=png32&transparent=true&f=image`;
-      overlay = L.imageOverlay(url, b, { opacity: 0.55 }).addTo(map);
+      const ext = { minx: sw.x, miny: sw.y, maxx: ne.x, maxy: ne.y };
+      overlays.push(L.imageOverlay(exportUrl(ENAIRE_ENP, ext, sz.x, sz.y), b, { opacity: 0.45 }).addTo(map));
+      overlays.push(L.imageOverlay(exportUrl(ENAIRE_EXPORT.replace(/\/export$/, ''), ext, sz.x, sz.y), b, { opacity: 0.55 }).addTo(map));
     }
     const ZonesCtl = L.Control.extend({
       onAdd() { const el = L.DomUtil.create('button', 'leaflet-bar zones-btn'); el.textContent = 'Zonas UAS'; el.classList.add('on');

@@ -3,6 +3,36 @@
 
 export const ENAIRE_WFS = 'https://servais.enaire.es/insignia/services/NSF_SRV/SRV_UAS_ZG_V1/MapServer/WFSServer';
 export const ENAIRE_EXPORT = 'https://servais.enaire.es/insignia/rest/services/NSF_SRV/SRV_UAS_ZG_V1/MapServer/export';
+// Espacios naturales protegidos y ZEPA (zonas informativas, datos NO AIP) que muestra drones.enaire.es
+export const ENAIRE_ENP = 'https://servais.enaire.es/insignias/rest/services/ENP/ENP_APP_Local_V4/MapServer';
+
+/** URL con todos los parámetros codificados (el cortafuegos de ENAIRE rechaza comas sin codificar). */
+export function enaireUrl(base, params) {
+  return base + '?' + new URLSearchParams(params).toString();
+}
+/** URL de imagen de una capa de ENAIRE para un recuadro Web Mercator. */
+export function exportUrl(service, ext, w, h) {
+  return enaireUrl(`${service}/export`, {
+    bbox: `${ext.minx},${ext.miny},${ext.maxx},${ext.maxy}`, bboxSR: '3857', imageSR: '3857',
+    size: `${Math.round(w)},${Math.round(h)}`, dpi: '96', format: 'png32', transparent: 'true', f: 'image',
+  });
+}
+const ENP_LAYERS = [
+  { id: 0, capa: 'medio', etiqueta: 'Espacio natural protegido', corto: 'ENP' },
+  { id: 1, capa: 'medio', etiqueta: 'Zona de especial protección para aves', corto: 'ZEPA' },
+];
+async function fetchEnp(layer, lat, lon, radius) {
+  const url = enaireUrl(`${ENAIRE_ENP}/${layer.id}/query`, {
+    geometry: JSON.stringify({ x: lon, y: lat }), geometryType: 'esriGeometryPoint', inSR: '4326',
+    spatialRel: 'esriSpatialRelIntersects', distance: String(radius), units: 'esriSRUnit_Meter',
+    outFields: '*', returnGeometry: 'false', f: 'json',
+  });
+  const res = await fetch(url, { mode: 'cors' });
+  if (!res.ok) throw new Error(`ENAIRE ${layer.etiqueta}: HTTP ${res.status}`);
+  const data = await res.json();
+  if (data.error || !Array.isArray(data.features)) throw new Error(`ENAIRE ${layer.etiqueta}: respuesta no válida`);
+  return data.features.map((f) => f.attributes || {});
+}
 
 const LAYERS = [
   { id: 'SRV_UAS_ZG_V1:ZGUAS_Aero', capa: 'aero', etiqueta: 'Aeronáuticas' },
@@ -64,8 +94,10 @@ function polygonsOf(geom) {
 
 async function fetchLayer(layer, bbox) {
   const [s, w, n, e] = bbox; // lat/lon
-  const url = `${ENAIRE_WFS}?service=WFS&version=2.0.0&request=GetFeature&typeNames=${encodeURIComponent(layer.id)}`
-    + `&srsName=urn:ogc:def:crs:EPSG::4326&bbox=${s},${w},${n},${e},urn:ogc:def:crs:EPSG::4326&outputFormat=GEOJSON`;
+  const url = enaireUrl(ENAIRE_WFS, {
+    service: 'WFS', version: '2.0.0', request: 'GetFeature', typeNames: layer.id,
+    srsName: 'urn:ogc:def:crs:EPSG::4326', bbox: `${s},${w},${n},${e},urn:ogc:def:crs:EPSG::4326`, outputFormat: 'GEOJSON',
+  });
   const res = await fetch(url, { mode: 'cors' });
   if (!res.ok) throw new Error(`ENAIRE ${layer.etiqueta}: HTTP ${res.status}`);
   const data = await res.json();
@@ -83,7 +115,10 @@ export async function queryZones(lat, lon, radius) {
   const dLat = (radius * 1.2) / 110540, dLon = (radius * 1.2) / (111320 * Math.cos((lat * Math.PI) / 180));
   const bbox = [lat - dLat, lon - dLon, lat + dLat, lon + dLon];
   const proj = localProj(lat, lon);
-  const results = await Promise.all(LAYERS.map(async (layer) => ({ layer, feats: await fetchLayer(layer, bbox) })));
+  const [results, enp] = await Promise.all([
+    Promise.all(LAYERS.map(async (layer) => ({ layer, feats: await fetchLayer(layer, bbox) }))),
+    Promise.all(ENP_LAYERS.map(async (layer) => ({ layer, rows: await fetchEnp(layer, lat, lon, radius) }))),
+  ]);
   const zones = [];
   const seen = new Set();
   for (const { layer, feats } of results) {
@@ -110,14 +145,31 @@ export async function queryZones(lat, lon, radius) {
       });
     }
   }
-  // Orden: aeronáuticas primero, luego infraestructuras, urbano al final.
-  const order = { aero: 0, infra: 1, urbano: 2 };
+  for (const { layer, rows } of enp) {
+    for (const a of rows) {
+      const name = val(a.SITENAME);
+      const key = `medio|${layer.corto}|${val(a.SITECODE)}|${name}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      zones.push({
+        capa: 'medio', capaEtiqueta: 'Zonas medioambientales', identifier: val(a.SITECODE), name,
+        tipoMedio: layer.corto, figura: val(a.FIGURA_LP), type: 'INFO', reasons: 'ENVIRONMENT',
+        message: htmlToText(a.REMARKS_TXT), email: '', phone: '', centerInside: null,
+      });
+    }
+  }
+  // Orden: aeronáuticas, infraestructuras, medioambientales y urbano al final.
+  const order = { aero: 0, infra: 1, medio: 2, urbano: 3 };
   zones.sort((a, b) => order[a.capa] - order[b.capa] || a.identifier.localeCompare(b.identifier));
   return { zones, queriedAt: new Date().toISOString(), radius, lat, lon };
 }
 
 /** Título de la zona tal y como la nombra ENAIRE: «LER86A BADAJOZ, SECTOR A», «Aeródromo …» */
 export function zoneTitle(z) {
+  if (z.capa === 'medio') {
+    if (z.tipoMedio === 'ZEPA') return `ZEPA${z.name ? ' ' + z.name : ''}${z.identifier ? ' (' + z.identifier + ')' : ''}`;
+    return `${z.name || 'Espacio natural protegido'}${z.identifier ? ' (' + z.identifier + ')' : ''}${z.figura ? ' – ' + z.figura : ''}`;
+  }
   if (!z.name && /vuelo fotogr[aá]fico/i.test(z.message)) {
     const n = z.message.match(/Nombre:\s*([^,.]+)/i);
     return `ZRVF ${n ? n[1].trim() + ' · ' : ''}Hoja ${z.identifier}`;
@@ -129,8 +181,9 @@ export function zoneTitle(z) {
 
 /** Sugerencias para los apartados 0.4.x a partir de las zonas encontradas. */
 export function classify(zones) {
-  const has = { ctr: false, aerodromo: false, restringida: false, militar: false, infra: false, zrvf: false };
+  const has = { ctr: false, aerodromo: false, restringida: false, militar: false, infra: false, zrvf: false, medio: false };
   for (const z of zones) {
+    if (z.capa === 'medio') { has.medio = true; continue; }
     const t = `${z.identifier} ${z.name} ${z.message}`;
     if (z.capa === 'infra') has.infra = true;
     if (/vuelo fotogr[aá]fico|CECAF/i.test(t)) { has.zrvf = true; continue; }

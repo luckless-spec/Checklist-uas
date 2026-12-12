@@ -149,7 +149,7 @@ function drawZones(w, doc, pageIndex, top, airspace) {
     if (y + 20 > BOTTOM) newPage();
     page.drawLine({ start: { x: X0, y: page.getHeight() - y }, end: { x: X1, y: page.getHeight() - y }, thickness: 0.4, color: rgb(0.6, 0.6, 0.6) });
     y += 3;
-    line(zoneTitle(z) + (z.capa === 'urbano' ? '  [Entornos urbanos]' : z.capa === 'infra' ? '  [Infraestructuras]' : ''), f.bold, 7.5);
+    line(zoneTitle(z) + (z.capa === 'urbano' ? '  [Entornos urbanos]' : z.capa === 'infra' ? '  [Infraestructuras]' : z.capa === 'medio' ? '  [Zona medioambiental · datos NO AIP]' : ''), f.bold, 7.5);
     line(z.message || '(ENAIRE no publica texto para esta zona)', f.reg, 6.5, 6);
     y += 2;
   }

@@ -102,7 +102,7 @@ const f01 = {
     R('01', '0.4.6.2', 'Se ha realizado la comunicación al Ministerio del Interior al menos con 5 días de antelación a la operación', SNA, { sub: true }),
     R('01', '0.4.7', 'Zona Restringida al Vuelo Fotográfico (ZRVF)', SNA, { bold: true, suggest: 'zrvf' }),
     R('01', '0.4.7.1', 'Se cuenta con el permiso del CECAF para la toma de imágenes.', SNA, { sub: true }),
-    R('01', '0.4.8', 'Zonas de protección medioambiental', SNA, { bold: true }),
+    R('01', '0.4.8', 'Zonas de protección medioambiental', SNA, { bold: true, suggest: 'medio' }),
     R('01', '0.4.8.1', 'Se dispone de coordinación/autorización del gestor del espacio', SNA, { sub: true }),
     H('', 'ZONA DE VUELO'),
     NOTE('(Mapa de la zona de operaciones) — se genera automáticamente con la herramienta de espacio aéreo (0.3): imagen satélite con la zona de vuelo al 50 % de opacidad.'),

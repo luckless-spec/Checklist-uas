@@ -2,7 +2,7 @@
 //  - 'enaire': mapa base IGN + capa oficial de zonas geográficas UAS de ENAIRE + círculo de vuelo.
 //  - 'sat':    ortofoto PNOA (IGN) + zona de vuelo al 50 % de opacidad, sin zonas UAS.
 import { toMerc } from './geo.js';
-import { ENAIRE_EXPORT } from './enaire.js';
+import { ENAIRE_EXPORT, ENAIRE_ENP, exportUrl, enaireUrl } from './enaire.js';
 
 const WORLD = 2 * Math.PI * 6378137;
 const ORIGIN = WORLD / 2;
@@ -45,17 +45,55 @@ async function drawTiles(ctx, source, ext, w, h) {
   if (failed === jobs.length) throw new Error('No se pudo descargar el mapa base (¿sin cobertura?).');
 }
 
-async function drawEnaire(ctx, ext, w, h) {
-  const url = `${ENAIRE_EXPORT}?bbox=${ext.minx},${ext.miny},${ext.maxx},${ext.maxy}&bboxSR=3857&imageSR=3857`
-    + `&size=${w},${h}&dpi=96&format=png32&transparent=true&f=image`;
+async function fetchBitmap(url, what) {
   const res = await fetch(url, { mode: 'cors' });
-  if (!res.ok) throw new Error('ENAIRE no devolvió la capa de zonas UAS (HTTP ' + res.status + ').');
+  if (!res.ok) throw new Error(`ENAIRE no devolvió la capa de ${what} (HTTP ${res.status}).`);
   const blob = await res.blob();
-  if (!blob.type.startsWith('image')) throw new Error('ENAIRE no devolvió una imagen de zonas UAS.');
-  const bmp = await createImageBitmap(blob);
+  if (!blob.type.startsWith('image')) throw new Error(`ENAIRE no devolvió una imagen de ${what}.`);
+  return createImageBitmap(blob);
+}
+
+async function fetchEnpRings(ext, resProj) {
+  const rings = [];
+  await Promise.all([0, 1].map(async (id) => {
+    const url = enaireUrl(`${ENAIRE_ENP}/${id}/query`, {
+      geometry: JSON.stringify({ xmin: ext.minx, ymin: ext.miny, xmax: ext.maxx, ymax: ext.maxy, spatialReference: { wkid: 3857 } }),
+      geometryType: 'esriGeometryEnvelope', inSR: '3857', outSR: '3857', spatialRel: 'esriSpatialRelIntersects',
+      outFields: 'OBJECTID', returnGeometry: 'true', maxAllowableOffset: String(resProj), f: 'json',
+    });
+    const res = await fetch(url, { mode: 'cors' });
+    if (!res.ok) throw new Error(`ENAIRE no devolvió los espacios naturales protegidos (HTTP ${res.status}).`);
+    const data = await res.json();
+    if (data.error) throw new Error('ENAIRE no devolvió los espacios naturales protegidos.');
+    for (const f of data.features || []) for (const r of f.geometry?.rings || []) rings.push(r);
+  }));
+  return rings;
+}
+
+async function drawEnaire(ctx, ext, w, h) {
+  const resProj = (ext.maxx - ext.minx) / w;
+  const [rings, uas] = await Promise.all([
+    fetchEnpRings(ext, resProj),
+    fetchBitmap(exportUrl(ENAIRE_EXPORT.replace(/\/export$/, ''), ext, w, h), 'zonas UAS'),
+  ]);
   ctx.save();
   ctx.globalAlpha = 0.6;
-  ctx.drawImage(bmp, 0, 0, w, h);
+  ctx.drawImage(uas, 0, 0, w, h);
+  ctx.restore();
+  // Espacios naturales protegidos / ZEPA: contorno cian, como en drones.enaire.es
+  ctx.save();
+  ctx.strokeStyle = '#4fe3ea';
+  ctx.lineWidth = Math.max(3, w / 380);
+  ctx.lineJoin = 'round';
+  for (const r of rings) {
+    ctx.beginPath();
+    r.forEach(([x, y], i) => {
+      const px = (x - ext.minx) / resProj, py = (ext.maxy - y) / resProj;
+      if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+    });
+    ctx.closePath();
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
