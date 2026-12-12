@@ -198,14 +198,24 @@ const f03 = {
     NOTE('1.1 Listado de material necesario para la operación (generador eléctrico, herramientas, emisora de radio, etc.)'),
     T('material', 'Material auxiliar', 0, null, {
       checklist: MATERIAL, otherLabel: 'Otros (especificar)', copyFrom: { form: 'f01', id: 'medios', label: 'planificación' },
-      // Casillas impresas en el formato; lo que no tiene casilla propia va en las líneas «Otros (especificar)»
+      // Se reescribe la tabla impresa con la misma lista y orden que el formato 01:
+      // columna izquierda 1–4, derecha 5–8 y «Otros (especificar)» en la fila libre 1.1.5.
       pdfSlots: {
-        'Emisora banda aérea': [289.0, 359.7], 'Emisora terrestre': [289.0, 370.6], 'Ordenador': [289.0, 381.6], 'Tablet': [289.0, 392.5],
-        'Material de balizado': [509.9, 359.7], 'Cartelería informativa': [509.9, 370.6],
+        'Emisora banda aérea': [289.0, 359.7], 'Emisora terrestre': [289.0, 370.6],
+        'Pad de despegue/aterrizaje': [289.0, 381.6], 'Teléfono móvil': [289.0, 392.5],
+        'Tablet': [509.9, 359.7], 'Ordenador': [509.9, 370.6],
+        'Material de balizado': [509.9, 381.6], 'Cartelería informativa': [509.9, 392.5],
       },
-      pdfErase: [[97.4, 369.8, 60, 10.1]],
-      pdfLabels: [{ text: 'Emisora terrestre', x: 98.9, base: 377.6, size: 8.4 }],
-      pdfOthers: [{ box: [509.9, 381.6], rect: [390, 382.5, 103, 8.5] }, { box: [509.9, 392.5], rect: [390, 393.4, 103, 8.5] }],
+      pdfErase: [[97.4, 359.0, 175.5, 9.6], [97.4, 369.8, 175.5, 9.8], [97.4, 380.8, 175.5, 9.7], [97.4, 391.7, 175.5, 9.8],
+        [318.4, 359.0, 175.6, 9.6], [318.4, 369.8, 175.6, 9.8], [318.4, 380.8, 175.6, 9.7], [318.4, 391.7, 175.6, 9.8]],
+      pdfLabels: [
+        ['Emisora de banda aérea', 98.9, 366.7], ['Emisora terrestre', 98.9, 377.6], ['Pad de despegue/aterrizaje', 98.9, 388.6], ['Teléfono móvil', 98.9, 399.5],
+        ['Tablet', 319.9, 366.7], ['Ordenador', 319.9, 377.6], ['Material de balizado', 319.9, 388.6], ['Cartelería informativa', 319.9, 399.5],
+        ['1.1.5', 56.8, 410.5], ['Otros (especificar)', 98.9, 410.5],
+      ].map(([text, x, base]) => ({ text, x, base, size: 8.4 })),
+      pdfLines: [[494.6, 402.1, 494.6, 413.0]],
+      pdfBoxes: [[509.9, 403.5]],
+      pdfOthers: [{ box: [509.9, 403.5], rect: [176, 403.6, 316, 8.5], max: 8 }],
     }),
     H('2.', 'Estructura', CIN),
     r3('2.1', 'Sin impactos ni muescas'), r3('2.2', 'Centro de gravedad'), r3('2.3', 'Integridad estructural'),

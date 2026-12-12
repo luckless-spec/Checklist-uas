@@ -162,6 +162,13 @@ function drawSlots(w, f, d) {
   for (const [x, top, wd, h] of f.pdfErase || []) {
     w.page(f.page).drawRectangle({ x, y: w.Y(f.page, top + h), width: wd, height: h, color: rgb(1, 1, 1) });
   }
+  const pg = w.page(f.page);
+  for (const [x0, t0, x1, t1] of f.pdfLines || []) {
+    pg.drawLine({ start: { x: x0, y: w.Y(f.page, t0) }, end: { x: x1, y: w.Y(f.page, t1) }, thickness: 0.4, color: rgb(0, 0, 0) });
+  }
+  for (const [x, top] of f.pdfBoxes || []) {
+    pg.drawRectangle({ x: x + 0.4, y: w.Y(f.page, top + 7.7), width: 7.3, height: 7.3, borderWidth: 0.8, borderColor: rgb(0, 0, 0) });
+  }
   for (const l of f.pdfLabels || []) {
     w.page(f.page).drawText(clean(l.text), { x: l.x, y: w.Y(f.page, l.base), size: l.size, font: w.f.reg, color: rgb(0, 0, 0) });
   }
@@ -180,7 +187,7 @@ function drawSlots(w, f, d) {
     const part = items.slice(i * per, (i + 1) * per);
     if (!part.length) return;
     w.cross(f.page, slot.box[0], slot.box[1]);
-    w.text(f.page, slot.rect, part.join(', '), { max: 6.5, min: 3.5 });
+    w.text(f.page, slot.rect, part.join(', '), { max: slot.max || 6.5, min: 3.5 });
   });
 }
 
