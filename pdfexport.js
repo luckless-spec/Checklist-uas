@@ -156,6 +156,27 @@ function drawZones(w, doc, pageIndex, top, airspace) {
   page.drawLine({ start: { x: X0, y: page.getHeight() - y }, end: { x: X1, y: page.getHeight() - y }, thickness: 0.6, color: rgb(0.3, 0.3, 0.3) });
 }
 
+// Lista de material sobre las casillas impresas del formato (03).
+function drawSlots(w, f, d) {
+  const sel = Array.isArray(d[f.id + '_sel']) ? d[f.id + '_sel'] : [];
+  const extras = [];
+  for (const o of f.checklist) {
+    if (!sel.includes(o)) continue;
+    if (f.pdfSlots[o]) w.cross(f.page, f.pdfSlots[o][0], f.pdfSlots[o][1]);
+    else extras.push(o === f.otherLabel ? (d[f.id + '_otros'] || '').trim() : o);
+  }
+  const items = extras.filter(Boolean);
+  if (!items.length) return;
+  const n = f.pdfOthers.length;
+  const per = Math.ceil(items.length / n);
+  f.pdfOthers.forEach((slot, i) => {
+    const part = items.slice(i * per, (i + 1) * per);
+    if (!part.length) return;
+    w.cross(f.page, slot.box[0], slot.box[1]);
+    w.text(f.page, slot.rect, part.join(', '), { max: 6.5, min: 3.5 });
+  });
+}
+
 export async function buildFormPdf(form, op) {
   const doc = await PDFDocument.load(await templateBytes(form.file), { ignoreEncryption: true, throwOnInvalidObject: false, updateMetadata: false });
   // Se retiran los campos interactivos originales para que el documento quede cerrado.
@@ -186,6 +207,7 @@ export async function buildFormPdf(form, op) {
         if (v && field.text && data[field.text.id]) w.text(field.page, field.text.rect, data[field.text.id], { max: 6.5, min: 4 });
         break;
       case 'text':
+        if (field.pdfSlots) { drawSlots(w, field, data); break; }
         if (v) w.text(field.page, field.rect, v, { max: field.fontSize || 9, align: field.align });
         break;
       case 'date':

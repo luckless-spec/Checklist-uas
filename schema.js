@@ -5,6 +5,9 @@ import { POS } from './positions.js';
 const SNA = ['Sí', 'No', 'N/A'];
 const CIN = ['Correcto', 'Incorrecto', 'N/A'];
 
+export const MATERIAL = ['Emisora banda aérea', 'Emisora terrestre', 'Pad de despegue/aterrizaje', 'Teléfono móvil', 'Tablet',
+  'Ordenador', 'Material de balizado', 'Cartelería informativa', 'Otros (especificar)'];
+
 export const CONOPS = ['STS-01', 'STS-02', 'A1/A3', 'STS-NE-01', 'STS-NE-02', 'A2'];
 
 export const MATRICE = ['1581F6GKB2439004003H', '1581F6GKB243E004003D'];
@@ -77,7 +80,7 @@ const f01 = {
     { type: 'multi', id: 'uas', label: 'UAS previsto', options: ['Mavic 3 Thermal', 'Matrice 350'], ...rowPos('01', 'row0_213') },
     T('medios', 'Medios materiales específicos requeridos', 0, [205, 233.3, 330.6, 18.3], {
       multiline: true,
-      checklist: ['Emisora banda aérea', 'Emisora terrestre', 'Pad de despegue/aterrizaje', 'Teléfono móvil', 'Tablet', 'Ordenador', 'Material de balizado', 'Otros (especificar)'],
+      checklist: MATERIAL,
       otherLabel: 'Otros (especificar)',
     }),
     H('0.2', 'EVALUACIÓN DEL ESCENARIO DE OPERACIONES'),
@@ -193,14 +196,15 @@ const f03 = {
     aeronaveField('03'),
     H('1.', 'Material auxiliar necesario durante la operación'),
     NOTE('1.1 Listado de material necesario para la operación (generador eléctrico, herramientas, emisora de radio, etc.)'),
-    CHK('m1', '1.1.1 Emisora de banda aérea', 0, [289.0, 359.7]),
-    CHK('m2', '1.1.2 Walkie talkie', 0, [289.0, 370.6]),
-    CHK('m3', '1.1.3 Ordenador', 0, [289.0, 381.6]),
-    CHK('m4', '1.1.4 Tablet', 0, [289.0, 392.5]),
-    CHK('m5', 'Material de balizado', 0, [509.9, 359.7]),
-    CHK('m6', 'Cartelería informativa', 0, [509.9, 370.6]),
-    CHK('m7', 'Otros (especificar)', 0, [509.9, 381.6], { text: { id: 'm7_txt', rect: [390, 382.5, 116, 8.5] } }),
-    CHK('m8', 'Otros (especificar)', 0, [509.9, 392.5], { text: { id: 'm8_txt', rect: [390, 393.4, 116, 8.5] } }),
+    T('material', 'Material auxiliar', 0, null, {
+      checklist: MATERIAL, otherLabel: 'Otros (especificar)', copyFrom: { form: 'f01', id: 'medios', label: 'planificación' },
+      // Casillas impresas en el formato; lo que no tiene casilla propia va en las líneas «Otros (especificar)»
+      pdfSlots: {
+        'Emisora banda aérea': [289.0, 359.7], 'Ordenador': [289.0, 381.6], 'Tablet': [289.0, 392.5],
+        'Material de balizado': [509.9, 359.7], 'Cartelería informativa': [509.9, 370.6],
+      },
+      pdfOthers: [{ box: [509.9, 381.6], rect: [390, 382.5, 116, 8.5] }, { box: [509.9, 392.5], rect: [390, 393.4, 116, 8.5] }],
+    }),
     H('2.', 'Estructura', CIN),
     r3('2.1', 'Sin impactos ni muescas'), r3('2.2', 'Centro de gravedad'), r3('2.3', 'Integridad estructural'),
     r3('2.4', 'Cableado/conexiones'), r3('2.5', 'Verificación de luces'),

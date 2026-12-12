@@ -354,7 +354,8 @@ function fieldHtml(form, f) {
       }
       if (f.checklist) {
         const sel = asArr(d[f.id + '_sel']);
-        return `<div class="item text" data-id="${f.id}"><span class="tl">${esc(f.label)}</span><div class="clist">${f.checklist.map((o) =>
+        const copy = f.copyFrom ? `<button type="button" class="link" data-copy="${f.id}">Copiar lo marcado en la ${esc(f.copyFrom.label)}</button>` : '';
+        return `<div class="item text" data-id="${f.id}"><span class="tl">${esc(f.label)}</span>${copy}<div class="clist">${f.checklist.map((o) =>
           `<button type="button" class="cb${sel.includes(o) ? ' on' : ''}" data-cl="${f.id}" data-o="${esc(o)}"><i></i><span>${esc(o)}</span></button>`).join('')}</div>
           ${sel.includes(f.otherLabel) ? `<input class="sub-input" data-clo="${f.id}" value="${esc(d[f.id + '_otros'] || '')}" placeholder="Especificar otros medios">` : ''}</div>`;
       }
@@ -420,8 +421,19 @@ function zonesHtml(a) {
     <p class="muted small">Consulta: ${new Date(a.zonesAt).toLocaleString('es-ES')} · Fuente: ENAIRE (servAIS). Información orientativa: compruebe siempre drones.enaire.es y los NOTAM.</p></div>`;
 }
 
+function copyChecklist(form, f, force) {
+  const d = current.forms[form.id], src = current.forms[f.copyFrom.form];
+  if (!force && d[f.id + '_sel'] !== undefined) return;
+  const srcSel = asArr(src[f.copyFrom.id + '_sel']);
+  if (!force && !srcSel.length) return;
+  d[f.id + '_sel'] = f.checklist.filter((o) => srcSel.includes(o));
+  d[f.id + '_otros'] = src[f.copyFrom.id + '_otros'] || '';
+  d[f.id] = checklistText(f, d);
+  save();
+}
 function renderForm(form) {
   const d = current.forms[form.id];
+  for (const f of form.fields) if (f.checklist && f.copyFrom) copyChecklist(form, f, false);
   const miss = missing(form);
   const missIds = new Set(miss.map((m) => m.id));
   app.innerHTML = `
@@ -491,6 +503,7 @@ function bindForm(form) {
       d[f.id] = checklistText(f, d); save();
       return rerender(form);
     }
+    if (t.dataset.copy) { copyChecklist(form, byId[t.dataset.copy], true); return rerender(form); }
     if (t.dataset.c) { d[t.dataset.c] = !d[t.dataset.c]; save(); return rerender(form); }
     if (t.dataset.me) { d[t.dataset.me] = settings.agent; save(); return rerender(form); }
     if (t.dataset.s) {
