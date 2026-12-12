@@ -200,11 +200,12 @@ const f03 = {
       checklist: MATERIAL, otherLabel: 'Otros (especificar)', copyFrom: { form: 'f01', id: 'medios', label: 'planificación' },
       // Casillas impresas en el formato; lo que no tiene casilla propia va en las líneas «Otros (especificar)»
       pdfSlots: {
-        'Emisora banda aérea': [289.0, 359.7], 'Ordenador': [289.0, 381.6], 'Tablet': [289.0, 392.5],
+        'Emisora banda aérea': [289.0, 359.7], 'Emisora terrestre': [289.0, 370.6], 'Ordenador': [289.0, 381.6], 'Tablet': [289.0, 392.5],
         'Material de balizado': [509.9, 359.7], 'Cartelería informativa': [509.9, 370.6],
       },
-      pdfErase: [[57.3, 369.8, 39, 10.1], [97.4, 369.8, 60, 10.1], [287.6, 369.7, 16.3, 10.2]],
-      pdfOthers: [{ box: [509.9, 381.6], rect: [390, 382.5, 116, 8.5] }, { box: [509.9, 392.5], rect: [390, 393.4, 116, 8.5] }],
+      pdfErase: [[97.4, 369.8, 60, 10.1]],
+      pdfLabels: [{ text: 'Emisora terrestre', x: 98.9, base: 377.6, size: 8.4 }],
+      pdfOthers: [{ box: [509.9, 381.6], rect: [390, 382.5, 103, 8.5] }, { box: [509.9, 392.5], rect: [390, 393.4, 103, 8.5] }],
     }),
     H('2.', 'Estructura', CIN),
     r3('2.1', 'Sin impactos ni muescas'), r3('2.2', 'Centro de gravedad'), r3('2.3', 'Integridad estructural'),

@@ -162,6 +162,9 @@ function drawSlots(w, f, d) {
   for (const [x, top, wd, h] of f.pdfErase || []) {
     w.page(f.page).drawRectangle({ x, y: w.Y(f.page, top + h), width: wd, height: h, color: rgb(1, 1, 1) });
   }
+  for (const l of f.pdfLabels || []) {
+    w.page(f.page).drawText(clean(l.text), { x: l.x, y: w.Y(f.page, l.base), size: l.size, font: w.f.reg, color: rgb(0, 0, 0) });
+  }
   const sel = Array.isArray(d[f.id + '_sel']) ? d[f.id + '_sel'] : [];
   const extras = [];
   for (const o of f.checklist) {
