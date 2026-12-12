@@ -45,6 +45,15 @@ export function utmToLatLon(zone, x, y, south = false) {
 export function parseCoords(text) {
   if (!text) return null;
   let s = text.trim().replace(/,/g, (m, i) => m).toUpperCase();
+  // Formato ENAIRE Drones: 383258.917658N 0060114.818668W (GGMMSS.ss / GGGMMSS.ss)
+  const en = s.match(/(\d{2})(\d{2})(\d{2}(?:[.,]\d+)?)\s*([NS])[\s,;]*(\d{3})(\d{2})(\d{2}(?:[.,]\d+)?)\s*([EWO])/);
+  if (en) {
+    let lat = +en[1] + +en[2] / 60 + parseFloat(en[3].replace(',', '.')) / 3600;
+    let lon = +en[5] + +en[6] / 60 + parseFloat(en[7].replace(',', '.')) / 3600;
+    if (en[4] === 'S') lat = -lat;
+    if (en[8] !== 'E') lon = -lon;
+    return valid({ lat, lon });
+  }
   // UTM: huso + X + Y
   const utm = s.match(/^(?:H(?:USO)?\s*)?(29|30|31)\s*[NT]?\s*[,;\s]\s*(?:X\s*[:=]?\s*)?(\d{5,7}(?:[.,]\d+)?)\s*[,;\s]\s*(?:Y\s*[:=]?\s*)?(\d{6,8}(?:[.,]\d+)?)$/);
   if (utm) {
@@ -80,10 +89,22 @@ function valid(r) {
   return { lat: r.lat, lon: r.lon };
 }
 
+/** Coordenadas en el formato que muestra ENAIRE Drones: 383258.917658N 0060114.818668W */
+export function formatEnaire(lat, lon) {
+  const part = (v, degDigits) => {
+    const a = Math.abs(v);
+    let d = Math.floor(a), m = Math.floor((a - d) * 60);
+    let sec = Math.round(((a - d) * 60 - m) * 60 * 1e6) / 1e6;
+    if (sec >= 60) { sec -= 60; m += 1; }
+    if (m >= 60) { m -= 60; d += 1; }
+    const [si, sf] = sec.toFixed(6).split('.');
+    return String(d).padStart(degDigits, '0') + String(m).padStart(2, '0') + si.padStart(2, '0') + '.' + sf;
+  };
+  return `${part(lat, 2)}${lat >= 0 ? 'N' : 'S'} ${part(lon, 3)}${lon >= 0 ? 'E' : 'W'}`;
+}
+
 export function formatCoords(lat, lon) {
-  const zone = lon < -6 ? 29 : 30;
-  const u = latLonToUtm(lat, lon, zone);
-  return `${lat.toFixed(6)}, ${lon.toFixed(6)} (WGS84) · UTM ETRS89 H${zone} X ${Math.round(u.x)} Y ${Math.round(u.y)}`;
+  return formatEnaire(lat, lon);
 }
 
 // ---- Web Mercator -------------------------------------------------------

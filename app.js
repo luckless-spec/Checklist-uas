@@ -1,7 +1,7 @@
 import { FORMS, FORM_BY_ID, MATRICE, MAVIC } from './schema.js';
 import { listOps, getOp, putOp, delOp, getKV, setKV } from './db.js';
 import { openSignaturePad } from './signature.js';
-import { parseCoords, formatCoords, toMerc, fromMerc } from './geo.js';
+import { parseCoords, formatCoords, formatEnaire, toMerc, fromMerc } from './geo.js';
 import { queryZones, classify, zoneTitle, ENAIRE_EXPORT } from './enaire.js';
 import { renderMap } from './mapshot.js';
 import { buildFormPdf, mergePdfs } from './pdfexport.js';
@@ -395,11 +395,11 @@ function fieldHtml(form, f) {
 
 function airspaceHtml(form, f) {
   const a = current.forms.f01.airspace || {};
-  const coordTxt = a.lat != null ? `${a.lat.toFixed(6)}, ${a.lon.toFixed(6)}` : '';
+  const coordTxt = a.lat != null ? formatEnaire(a.lat, a.lon) : '';
   return `<div class="item airspace" data-id="${f.id}">
     <div class="as-controls">
-      <label class="field"><span>Coordenadas del centro (decimal, GMS o UTM «29 731234 4311234»)</span>
-        <input id="as-coords" value="${esc(a.input || coordTxt)}" placeholder="38.9165, -6.3437" inputmode="text"></label>
+      <label class="field"><span>Coordenadas del centro (formato ENAIRE Drones, p. ej. «383258.917658N 0060114.818668W»; también decimal, GMS o UTM)</span>
+        <input id="as-coords" value="${esc(a.input || coordTxt)}" placeholder="383258.917658N 0060114.818668W" inputmode="text" autocapitalize="characters"></label>
       <div class="row-btns">
         <button type="button" class="btn ghost" id="as-gps">📍 Mi ubicación</button>
         <button type="button" class="btn ghost" id="as-map">🗺 Elegir en mapa</button>
@@ -549,7 +549,7 @@ function bindAirspace(form) {
     const b = busy('Obteniendo ubicación GPS…');
     navigator.geolocation.getCurrentPosition((p) => {
       b.close();
-      coordsInput.value = `${p.coords.latitude.toFixed(6)}, ${p.coords.longitude.toFixed(6)}`;
+      coordsInput.value = formatEnaire(p.coords.latitude, p.coords.longitude);
       a.input = coordsInput.value; save();
       toast(`Ubicación obtenida (±${Math.round(p.coords.accuracy)} m)`);
     }, (err) => { b.close(); toast('No se pudo obtener la ubicación: ' + err.message, true); }, { enableHighAccuracy: true, timeout: 20000 });
@@ -557,11 +557,11 @@ function bindAirspace(form) {
   $('#as-map').onclick = async () => {
     const start = parseCoords(coordsInput.value) || (a.lat != null ? { lat: a.lat, lon: a.lon } : { lat: 39.2, lon: -6.15 });
     const r = await pickOnMap(start, a.radius || settings.radius || 250);
-    if (r) { coordsInput.value = `${r.lat.toFixed(6)}, ${r.lon.toFixed(6)}`; a.input = coordsInput.value; save(); }
+    if (r) { coordsInput.value = formatEnaire(r.lat, r.lon); a.input = coordsInput.value; save(); }
   };
   $('#as-run').onclick = async () => {
     const c = parseCoords(coordsInput.value);
-    if (!c) return toast('Coordenadas no válidas. Ej.: 38.9165, -6.3437 o 29 731234 4311234', true);
+    if (!c) return toast('Coordenadas no válidas. Ej.: 383258.917658N 0060114.818668W', true);
     const radius = Math.max(10, parseInt($('#as-radius').value, 10) || 250);
     if (!navigator.onLine) return toast('Se necesita conexión a Internet para consultar ENAIRE y la cartografía', true);
     const b = busy('Consultando zonas UAS en ENAIRE…');
@@ -600,7 +600,7 @@ function pickOnMap(start, radius) {
     const L = window.L;
     const wrap = document.createElement('div');
     wrap.className = 'map-modal';
-    wrap.innerHTML = `<div class="map-head"><button class="btn ghost" data-a="cancel">Cancelar</button><span>Toque el mapa para situar el centro</span><button class="btn primary" data-a="ok">Aceptar</button></div><div id="pick-map"></div>`;
+    wrap.innerHTML = `<div class="map-head"><button class="btn ghost" data-a="cancel">Cancelar</button><span id="pick-coord">Toque el mapa para situar el centro</span><button class="btn primary" data-a="ok">Aceptar</button></div><div id="pick-map"></div>`;
     document.body.appendChild(wrap);
     document.body.classList.add('no-scroll');
     const map = L.map('pick-map', { zoomControl: true }).setView([start.lat, start.lon], 15);
@@ -627,7 +627,9 @@ function pickOnMap(start, radius) {
     let pos = L.latLng(start.lat, start.lon);
     const marker = L.circleMarker(pos, { radius: 6, color: '#0057b8', fillOpacity: 1 }).addTo(map);
     const circle = L.circle(pos, { radius, color: '#0057b8', weight: 2, fillOpacity: 0.15 }).addTo(map);
-    map.on('click', (e) => { pos = e.latlng; marker.setLatLng(pos); circle.setLatLng(pos); });
+    const showPos = () => { wrap.querySelector('#pick-coord').textContent = formatEnaire(pos.lat, pos.lng); };
+    showPos();
+    map.on('click', (e) => { pos = e.latlng; marker.setLatLng(pos); circle.setLatLng(pos); showPos(); });
     setTimeout(() => { map.invalidateSize(); refreshZones(); }, 50);
     wrap.addEventListener('click', (e) => {
       const act = e.target.closest('button')?.dataset.a;
