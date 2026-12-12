@@ -67,7 +67,7 @@ export function missing(form, op = current) {
     const label = (f.code ? f.code + ' ' : '') + (f.label || f.text?.label || '');
     switch (f.type) {
       case 'radio':
-        if (empty(val(f))) out.push({ id: f.id, label: label || f.id });
+        if (f.multi ? !asArr(val(f)).length : empty(val(f))) out.push({ id: f.id, label: label || f.id });
         if (f.text && !(f.text.requiredUnless && val(f) === f.text.requiredUnless) && val(f) !== 'N/A' && empty(d[f.text.id]))
           out.push({ id: f.id, label: `${f.code} ${f.text.label || 'Especificar'}` });
         if (f.obs && empty(d[f.obs.id])) out.push({ id: f.id, label: `${f.code} Observaciones` });
@@ -322,13 +322,13 @@ function fieldHtml(form, f) {
           `<button type="button" class="cg${v === o ? ' on' : ''}" data-f="${f.id}" data-i="${i}"><span>${esc(o)}</span><i></i></button>`).join('')}</div></div>`;
       }
       if (f.layout === 'serials') {
-        const v = getVal(form, f);
+        const sel = asArr(getVal(form, f));
         const uas = asArr(current.forms.f01.uas).map((u) => u.split(' ')[0].toLowerCase());
-        return `<div class="item serials" data-id="${f.id}"><div class="serials-lbl">AERONAVE</div><div class="serials-body">${f.groups.map((g) => `
+        return `<div class="item serials" data-id="${f.id}"><div class="serials-lbl">AERONAVE<small>(puede marcar varias)</small></div><div class="serials-body">${f.groups.map((g) => `
           <div class="sg-title${uas.length && !uas.some((u) => g.label.toLowerCase().includes(u)) ? ' dim' : ''}">${esc(g.label)}</div>
           <div class="sg">${f.options.slice(g.from, g.to).map((o, k) => {
             const i = g.from + k;
-            return `<button type="button" class="sn${v === o ? ' on' : ''}" data-f="${f.id}" data-i="${i}"><span>${esc(o)}</span><i></i></button>`;
+            return `<button type="button" class="sn${sel.includes(o) ? ' on' : ''}" data-f="${f.id}" data-i="${i}"><span>${esc(o)}</span><i></i></button>`;
           }).join('')}</div>`).join('')}</div></div>`;
       }
       if (f.layout === 'inline') {
@@ -463,6 +463,12 @@ function bindForm(form) {
       const el = main.querySelector(`.item[data-id="${CSS.escape(t.dataset.goto)}"]`);
       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
+    }
+    if (t.dataset.f && byId[t.dataset.f].multi) {
+      const f = byId[t.dataset.f]; const o = f.options[+t.dataset.i];
+      const cur = asArr(getVal(form, f));
+      setVal(form, f, f.options.filter((x) => (x === o ? !cur.includes(x) : cur.includes(x))));
+      return rerender(form);
     }
     if (t.dataset.f) {
       const f = byId[t.dataset.f];

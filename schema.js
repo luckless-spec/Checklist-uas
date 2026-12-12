@@ -56,7 +56,7 @@ function aeronaveField(form) {
   m.xs.forEach((x) => pos.push([x, m.top]));
   rows.slice(1).forEach((k) => POS[form][k].xs.forEach((x) => pos.push([x, POS[form][k].top])));
   return {
-    type: 'radio', id: 'aeronave', bind: 'aeronave', label: 'AERONAVE', options: [...MATRICE, ...MAVIC],
+    type: 'radio', multi: true, id: 'aeronave', bind: 'aeronave', label: 'AERONAVE', options: [...MATRICE, ...MAVIC],
     groups: [{ label: 'MATRICE 350 RTK', from: 0, to: 2 }, { label: 'MAVIC 3 THERMAL', from: 2, to: 26 }],
     layout: 'serials', page: 0, d: m.d, pos,
   };

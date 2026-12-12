@@ -170,8 +170,8 @@ export async function buildFormPdf(form, op) {
     const v = valueOf(field, form, op);
     switch (field.type) {
       case 'radio': {
-        const i = field.options.indexOf(v);
-        if (i >= 0) { const [x0, top] = field.pos[i]; w.dot(field.page, x0, top, field.d); }
+        const sel = field.multi ? (Array.isArray(v) ? v : v ? [v] : []) : [v];
+        field.options.forEach((opt, i) => { if (sel.includes(opt)) { const [x0, top] = field.pos[i]; w.dot(field.page, x0, top, field.d); } });
         if (field.text && data[field.text.id]) w.text(field.page, field.text.rect, data[field.text.id], { max: 8, min: 4 });
         if (field.obs && data[field.obs.id]) w.text(field.page, field.obs.rect, data[field.obs.id], { max: 8, min: 4.5 });
         break;
