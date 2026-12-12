@@ -158,6 +158,10 @@ function drawZones(w, doc, pageIndex, top, airspace) {
 
 // Lista de material sobre las casillas impresas del formato (03).
 function drawSlots(w, f, d) {
+  // Opciones impresas que ya no se usan (p. ej. «Walkie talkie»): se tapan.
+  for (const [x, top, wd, h] of f.pdfErase || []) {
+    w.page(f.page).drawRectangle({ x, y: w.Y(f.page, top + h), width: wd, height: h, color: rgb(1, 1, 1) });
+  }
   const sel = Array.isArray(d[f.id + '_sel']) ? d[f.id + '_sel'] : [];
   const extras = [];
   for (const o of f.checklist) {

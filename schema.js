@@ -203,6 +203,7 @@ const f03 = {
         'Emisora banda aérea': [289.0, 359.7], 'Ordenador': [289.0, 381.6], 'Tablet': [289.0, 392.5],
         'Material de balizado': [509.9, 359.7], 'Cartelería informativa': [509.9, 370.6],
       },
+      pdfErase: [[57.3, 369.8, 39, 10.1], [97.4, 369.8, 60, 10.1], [287.6, 369.7, 16.3, 10.2]],
       pdfOthers: [{ box: [509.9, 381.6], rect: [390, 382.5, 116, 8.5] }, { box: [509.9, 392.5], rect: [390, 393.4, 116, 8.5] }],
     }),
     H('2.', 'Estructura', CIN),
