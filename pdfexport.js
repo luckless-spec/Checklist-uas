@@ -176,6 +176,11 @@ export async function buildFormPdf(form, op) {
         if (field.obs && data[field.obs.id]) w.text(field.page, field.obs.rect, data[field.obs.id], { max: 8, min: 4.5 });
         break;
       }
+      case 'multi': {
+        const sel = Array.isArray(v) ? v : v ? [v] : [];
+        field.options.forEach((opt, i) => { if (sel.includes(opt)) { const [x0, top] = field.pos[i]; w.dot(field.page, x0, top, field.d); } });
+        break;
+      }
       case 'check':
         if (v) w.cross(field.page, field.pos[0], field.pos[1], field.d);
         if (v && field.text && data[field.text.id]) w.text(field.page, field.text.rect, data[field.text.id], { max: 6.5, min: 4 });

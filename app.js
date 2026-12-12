@@ -16,6 +16,12 @@ let showErrors = false;
 // --------------------------------------------------------------------------
 // Modelo
 // --------------------------------------------------------------------------
+export const asArr = (v) => (Array.isArray(v) ? v : v ? [v] : []);
+export function checklistText(f, d) {
+  const sel = asArr(d[f.id + '_sel']);
+  return f.checklist.filter((o) => sel.includes(o))
+    .map((o) => (o === f.otherLabel ? `Otros: ${(d[f.id + '_otros'] || '').trim()}` : o)).join(', ');
+}
 const today = () => new Date().toISOString().slice(0, 10);
 function newOp() {
   const op = {
@@ -67,7 +73,16 @@ export function missing(form, op = current) {
         if (f.obs && empty(d[f.obs.id])) out.push({ id: f.id, label: `${f.code} Observaciones` });
         break;
       case 'text': case 'date':
-        if (empty(val(f))) out.push({ id: f.id, label });
+        if (f.checklist) {
+          const sel = asArr(d[f.id + '_sel']);
+          if (!sel.length) out.push({ id: f.id, label });
+          else if (sel.includes(f.otherLabel) && empty(d[f.id + '_otros'])) out.push({ id: f.id, label: `${f.label}: especificar «Otros»` });
+        } else if (f.choices) {
+          if (!f.choices.includes(val(f))) out.push({ id: f.id, label });
+        } else if (empty(val(f))) out.push({ id: f.id, label });
+        break;
+      case 'multi':
+        if (!asArr(val(f)).length) out.push({ id: f.id, label });
         break;
       case 'signature':
         if (empty(d[f.id])) out.push({ id: f.id, label: f.label });
@@ -308,9 +323,9 @@ function fieldHtml(form, f) {
       }
       if (f.layout === 'serials') {
         const v = getVal(form, f);
-        const uas = current.forms.f01.uas;
+        const uas = asArr(current.forms.f01.uas).map((u) => u.split(' ')[0].toLowerCase());
         return `<div class="item serials" data-id="${f.id}"><div class="serials-lbl">AERONAVE</div><div class="serials-body">${f.groups.map((g) => `
-          <div class="sg-title${uas && !g.label.toLowerCase().includes(uas.split(' ')[0].toLowerCase()) ? ' dim' : ''}">${esc(g.label)}</div>
+          <div class="sg-title${uas.length && !uas.some((u) => g.label.toLowerCase().includes(u)) ? ' dim' : ''}">${esc(g.label)}</div>
           <div class="sg">${f.options.slice(g.from, g.to).map((o, k) => {
             const i = g.from + k;
             return `<button type="button" class="sn${v === o ? ' on' : ''}" data-f="${f.id}" data-i="${i}"><span>${esc(o)}</span><i></i></button>`;
@@ -326,7 +341,23 @@ function fieldHtml(form, f) {
       return `<div class="item${f.sub ? ' sub' : ''}${f.bold ? ' bold' : ''}" data-id="${f.id}">
         <span class="code">${esc(f.code || '')}</span><span class="lbl">${esc(f.label)}${sugg}${extra}</span>${radioCircles(form, f)}</div>`;
     }
+    case 'multi': {
+      const sel = asArr(getVal(form, f));
+      return `<div class="item inline" data-id="${f.id}"><div class="ilbl">${esc(f.label)} <small class="muted">(puede marcar ambos)</small></div><div class="iopts">${f.options.map((o) =>
+        `<button type="button" class="rd sq${sel.includes(o) ? ' on' : ''}" data-ml="${f.id}" data-o="${esc(o)}"><i></i><span>${esc(o)}</span></button>`).join('')}</div></div>`;
+    }
     case 'text': case 'date': {
+      if (f.choices) {
+        const v = getVal(form, f);
+        return `<div class="item inline" data-id="${f.id}"><div class="ilbl">${esc(f.label)}</div><div class="iopts">${f.choices.map((o) =>
+          `<button type="button" class="rd${v === o ? ' on' : ''}" data-ch="${f.id}" data-o="${esc(o)}"><i></i><span>${esc(o)}</span></button>`).join('')}</div></div>`;
+      }
+      if (f.checklist) {
+        const sel = asArr(d[f.id + '_sel']);
+        return `<div class="item text" data-id="${f.id}"><span class="tl">${esc(f.label)}</span><div class="clist">${f.checklist.map((o) =>
+          `<button type="button" class="cb${sel.includes(o) ? ' on' : ''}" data-cl="${f.id}" data-o="${esc(o)}"><i></i><span>${esc(o)}</span></button>`).join('')}</div>
+          ${sel.includes(f.otherLabel) ? `<input class="sub-input" data-clo="${f.id}" value="${esc(d[f.id + '_otros'] || '')}" placeholder="Especificar otros medios">` : ''}</div>`;
+      }
       const v = getVal(form, f) || '';
       const inp = f.type === 'date' ? `<input type="date" data-v="${f.id}" value="${esc(v)}">`
         : f.multiline ? `<textarea data-v="${f.id}" rows="2" ${f.readonly ? 'readonly' : ''}>${esc(v)}</textarea>`
@@ -440,6 +471,20 @@ function bindForm(form) {
       if (d._sugg) delete d._sugg[f.id];
       return rerender(form);
     }
+    if (t.dataset.ml) {
+      const f = byId[t.dataset.ml]; const o = t.dataset.o;
+      const cur = asArr(getVal(form, f));
+      setVal(form, f, f.options.filter((x) => (x === o ? !cur.includes(x) : cur.includes(x))));
+      return rerender(form);
+    }
+    if (t.dataset.ch) { const f = byId[t.dataset.ch]; setVal(form, f, getVal(form, f) === t.dataset.o ? '' : t.dataset.o); return rerender(form); }
+    if (t.dataset.cl) {
+      const f = byId[t.dataset.cl]; const o = t.dataset.o; const k = f.id + '_sel';
+      const cur = asArr(d[k]);
+      d[k] = f.checklist.filter((x) => (x === o ? !cur.includes(x) : cur.includes(x)));
+      d[f.id] = checklistText(f, d); save();
+      return rerender(form);
+    }
     if (t.dataset.c) { d[t.dataset.c] = !d[t.dataset.c]; save(); return rerender(form); }
     if (t.dataset.me) { d[t.dataset.me] = settings.agent; save(); return rerender(form); }
     if (t.dataset.s) {
@@ -460,6 +505,7 @@ function bindForm(form) {
   main.addEventListener('input', (e) => {
     const el = e.target;
     if (el.dataset.v) { setVal(form, byId[el.dataset.v], el.value); updateBadge(form); }
+    if (el.dataset.clo) { const f = byId[el.dataset.clo]; d[f.id + '_otros'] = el.value; d[f.id] = checklistText(f, d); save(); updateBadge(form); }
     if (el.dataset.t) { d[el.dataset.t] = el.value; save(); updateBadge(form); }
     if (el.dataset.crew) { (d[el.dataset.crew] ||= {}).name = el.value; save(); updateBadge(form); }
   });

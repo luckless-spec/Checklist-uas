@@ -202,3 +202,9 @@ input[readonly], textarea[readonly] { background: var(--gris3); }
   .item.conops, .item.serials { grid-template-columns: 1fr; }
   .conops-lbl, .serials-lbl { border-right: none; border-bottom: 1px solid var(--linea); padding: 4px; }
 }
+
+.rd.sq i { border-radius: 3px; }
+.rd.sq.on i::after { border-radius: 1px; }
+.clist { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); column-gap: 10px; margin-top: 4px; }
+.clist .cb { padding: 7px 0; }
+.item.inline .ilbl small { font-weight: 400; }
