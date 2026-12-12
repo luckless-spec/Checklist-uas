@@ -200,15 +200,19 @@ function renderSettings() {
       <button class="btn primary" id="save">Guardar ajustes</button>
       <p class="muted small">Los datos se guardan solo en este teléfono. Las zonas UAS se consultan en el servicio oficial de ENAIRE y la cartografía en el IGN (requiere conexión).</p>
     </main>`;
+  const keepInputs = () => {
+    settings.agent = $('#agent').value.trim();
+    settings.radius = Math.max(10, parseInt($('#radius').value, 10) || 250);
+  };
   $('#sig').onclick = async () => {
+    keepInputs();
     const s = await openSignaturePad({ title: 'Firma del Agente' });
     if (s) { settings.signature = s; await setKV('settings', settings); renderSettings(); }
   };
   const del = $('#delsig');
-  if (del) del.onclick = async () => { settings.signature = null; await setKV('settings', settings); renderSettings(); };
+  if (del) del.onclick = async () => { keepInputs(); settings.signature = null; await setKV('settings', settings); renderSettings(); };
   $('#save').onclick = async () => {
-    settings.agent = $('#agent').value.trim();
-    settings.radius = Math.max(10, parseInt($('#radius').value, 10) || 250);
+    keepInputs();
     await setKV('settings', settings);
     toast('Ajustes guardados');
     location.hash = '#/';

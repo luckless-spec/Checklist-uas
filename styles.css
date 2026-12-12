@@ -133,9 +133,10 @@ input[readonly], textarea[readonly] { background: var(--gris3); }
 
 /* firma */
 .item.sigf { flex-direction: column; align-items: stretch; padding: 8px 6px; }
-.sig-prev { border: 1px solid var(--linea); height: 110px; display: grid; place-items: center; background: #fff; cursor: pointer; margin-top: 6px; }
+.sig-prev { position: relative; overflow: hidden; border: 1px solid var(--linea); height: 110px; display: grid; place-items: center; background: #fff; cursor: pointer; margin-top: 6px; }
 .sig-prev.small { height: 80px; }
-.sig-prev img { max-height: 100%; max-width: 100%; }
+.sig-prev img { position: absolute; inset: 6px; width: calc(100% - 12px); height: calc(100% - 12px); object-fit: contain; }
+.field .btn { margin-top: 8px; }
 .sig-prev em { color: #888; }
 .sig-modal { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 100; display: flex; align-items: center; justify-content: center; padding: 10px; }
 .sig-box { background: #fff; width: 100%; max-width: 760px; border-radius: 10px; padding: 12px; }
