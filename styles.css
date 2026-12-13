@@ -267,3 +267,4 @@ table.ms input { padding: 6px; text-align: center; }
 .item.popcalc table.pop { width: 100%; margin-top: 10px; }
 .item.popcalc table.pop td:last-child { text-align: right; white-space: nowrap; }
 .item.popcalc .hint { display: block; margin-top: 6px; }
+.obs .req { color: #b00000; font-weight: 600; }

@@ -88,7 +88,7 @@ export function missing(form, op = current) {
           const need = f.text.requiredIf ? v === f.text.requiredIf : !(f.text.requiredUnless && v === f.text.requiredUnless) && v !== 'N/A';
           if (need && !empty(v) && empty(d[f.text.id])) out.push({ id: f.id, label: `${f.code || f.label} · ${f.text.label || 'Especificar'}` });
         }
-        if (f.obs && empty(d[f.obs.id])) out.push({ id: f.id, label: `${f.code} Observaciones` });
+        if (f.obs && v === 'Incorrecto' && empty(d[f.obs.id])) out.push({ id: f.id, label: `${f.code} Observaciones (obligatorias si «Incorrecto»)` });
         break;
       }
       case 'text': case 'date':
@@ -435,7 +435,7 @@ function fieldHtml(form, f) {
         return `<div class="item inline" data-id="${f.id}"><div class="ilbl">${tagBadge(f.tag || f.badge)}${esc(f.label)}</div>${radioCircles(form, f, 'iopts')}${extra}${hintHtml(f)}${stop}</div>`;
       }
       const sugg = d._sugg && d._sugg[f.id] && d._sugg[f.id] === v ? '<em class="sugg">sugerido por ENAIRE</em>' : '';
-      if (f.obs) extra += `<label class="obs"><span>Observaciones</span><input data-t="${f.obs.id}" value="${esc(d[f.obs.id] || '')}"></label>`;
+      if (f.obs) extra += `<label class="obs"><span>Observaciones${d[f.id] === 'Incorrecto' ? ' <b class="req">(obligatorias: describa la incidencia)</b>' : ' (opcional)'}</span><input data-t="${f.obs.id}" value="${esc(d[f.obs.id] || '')}"></label>`;
       return `<div class="item${f.sub ? ' sub' : ''}${f.bold ? ' bold' : ''}${f.tag ? ' tagged' : ''}" data-id="${f.id}">
         <span class="code">${esc(f.code || '')}${tagBadge(f.tag)}</span><span class="lbl">${esc(f.label)}${sugg}${hintHtml(f)}${extra}</span>${radioCircles(form, f)}</div>`;
     }
