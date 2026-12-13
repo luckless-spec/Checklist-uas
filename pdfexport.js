@@ -120,50 +120,20 @@ function valueOf(field, form, op) {
   return op.forms[form.id][field.id];
 }
 
-// Bloque de zonas UAS (texto copiado de ENAIRE). Devuelve true si cabe en la página.
-function drawZones(w, doc, pageIndex, top, airspace) {
-  const f = w.f;
-  const X0 = 57, X1 = 546, W = X1 - X0, BOTTOM = 800;
-  let page = w.page(pageIndex);
-  let y = top;
-  const header = (cont) => {
-    const ph = page.getHeight();
-    page.drawRectangle({ x: X0, y: ph - (y + 14), width: W, height: 14, color: rgb(0.65, 0.65, 0.65), borderColor: rgb(0.4, 0.4, 0.4), borderWidth: 0.5 });
-    const t = clean(`ANEXO 0.3/0.4 · ZONAS GEOGRÁFICAS UAS EN LA ZONA EVALUADA (ENAIRE Drones) · radio ${airspace.radius} m${cont ? ' (cont.)' : ''}`);
-    const tw = f.bold.widthOfTextAtSize(t, 8);
-    page.drawText(t, { x: X0 + (W - tw) / 2, y: ph - (y + 10.2), size: 8, font: f.bold });
-    y += 18;
-  };
-  const newPage = () => {
-    const size = page.getSize();
-    page = doc.addPage([size.width, size.height]);
-    w.pages = doc.getPages();
-    y = 57;
-    header(true);
-  };
-  const line = (txt, font, size, indent = 0, color = rgb(0, 0, 0)) => {
-    for (const ln of wrap(txt, font, size, W - 6 - indent)) {
-      if (y + size * 1.25 > BOTTOM) newPage();
-      page.drawText(ln, { x: X0 + 3 + indent, y: page.getHeight() - (y + size), size, font, color });
-      y += size * 1.25;
-    }
-  };
-  header(false);
-  const when = new Date(airspace.zonesAt || airspace.queriedAt || Date.now());
-  line(`Centro: ${airspace.coordsText}. Consulta ENAIRE: ${when.toLocaleString('es-ES')}.`, f.reg, 6.5, 0, rgb(0.25, 0.25, 0.25));
-  y += 2;
-  if (!airspace.zones.length) {
-    line(`No se han identificado zonas geográficas UAS publicadas por ENAIRE dentro del radio de ${airspace.radius} m.`, f.bold, 7.5);
-  }
-  for (const z of airspace.zones) {
-    if (y + 20 > BOTTOM) newPage();
-    page.drawLine({ start: { x: X0, y: page.getHeight() - y }, end: { x: X1, y: page.getHeight() - y }, thickness: 0.4, color: rgb(0.6, 0.6, 0.6) });
-    y += 3;
-    line(zoneTitle(z) + (z.capa === 'urbano' ? '  [Entornos urbanos]' : z.capa === 'infra' ? '  [Infraestructuras]' : z.capa === 'medio' ? '  [Zona medioambiental · datos NO AIP]' : ''), f.bold, 7.5);
-    line(z.message || '(ENAIRE no publica texto para esta zona)', f.reg, 6.5, 6);
-    y += 2;
-  }
-  page.drawLine({ start: { x: X0, y: page.getHeight() - y }, end: { x: X1, y: page.getHeight() - y }, thickness: 0.6, color: rgb(0.3, 0.3, 0.3) });
+// Zonas UAS de ENAIRE: solo sus denominaciones, en el hueco libre bajo la declaración del piloto (página 2 del 01).
+function drawZoneNames(w, airspace) {
+  const page = 1, X = 49.6, W = 496, TOP = 728, H = 68;
+  const pg = w.page(page), ph = pg.getHeight();
+  pg.drawRectangle({ x: X, y: ph - (TOP + H), width: W, height: H, borderColor: rgb(0, 0, 0), borderWidth: 0.6 });
+  pg.drawRectangle({ x: X, y: ph - (TOP + 12), width: W, height: 12, color: rgb(0.65, 0.65, 0.65), borderColor: rgb(0, 0, 0), borderWidth: 0.6 });
+  const when = new Date(airspace.zonesAt || Date.now()).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' });
+  const t = clean(`ZONAS GEOGRÁFICAS UAS IDENTIFICADAS EN ENAIRE DRONES · radio ${airspace.radius} m · consulta ${when}`);
+  let size = 7.5;
+  while (w.f.bold.widthOfTextAtSize(t, size) > W - 8 && size > 5) size -= 0.25;
+  pg.drawText(t, { x: X + (W - w.f.bold.widthOfTextAtSize(t, size)) / 2, y: ph - (TOP + 8.8), size, font: w.f.bold });
+  const names = airspace.zones.map(zoneTitle);
+  const body = names.length ? names.join('  ·  ') : `No se han identificado zonas geográficas UAS publicadas por ENAIRE dentro del radio de ${airspace.radius} m.`;
+  w.text(page, [X + 1, TOP + 13.5, W - 2, H - 15], body, { max: 8, min: 4 });
 }
 
 export async function buildFormPdf(form, op) {
@@ -174,7 +144,6 @@ export async function buildFormPdf(form, op) {
   const fonts = { reg: await doc.embedFont(StandardFonts.Helvetica), bold: await doc.embedFont(StandardFonts.HelveticaBold) };
   const w = new Writer(doc, fonts);
   const data = op.forms[form.id];
-  let pendingZones = null;
 
   for (const field of form.fields) {
     if (!applies(field, op)) continue; // apartados STS/FTS que no proceden: en blanco
@@ -236,17 +205,10 @@ export async function buildFormPdf(form, op) {
         const a = data.airspace;
         if (a?.enaireImg) await w.image(field.page, field.rect, a.enaireImg, { fit: 'contain' });
         if (a?.satImg) await w.image(field.satPage, field.satRect, a.satImg, { fit: 'contain' });
-        if (a?.zones) pendingZones = a;
+        if (a?.zones) drawZoneNames(w, a);
         break;
       }
     }
-  }
-  // Anexo: texto de ENAIRE Drones de cada zona geográfica UAS (al final del documento)
-  if (pendingZones) {
-    const size = w.page(0).getSize();
-    doc.addPage([size.width, size.height]);
-    w.pages = doc.getPages();
-    drawZones(w, doc, w.pages.length - 1, 50, pendingZones);
   }
   doc.setTitle(form.title);
   doc.setCreator('Listas de verificación UAS · Agentes del Medio Natural');
