@@ -1,6 +1,7 @@
 // Exportación: se escribe sobre el PDF original de cada formato, de modo que el
 // documento resultante es idéntico al oficial con las respuestas marcadas.
 import { zoneTitle } from './enaire.js';
+import { applies } from './schema.js';
 
 const { PDFDocument, PDFName, StandardFonts, rgb } = window.PDFLib;
 
@@ -105,6 +106,15 @@ function fmtDate(iso) {
   return `${d}/${m}/${y}`;
 }
 
+function fmtNum(v) {
+  let t = String(v).trim();
+  if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
+  const n = Number(t.replace(',', '.'));
+  if (!Number.isFinite(n)) return String(v);
+  const [i, dec] = String(Math.abs(n)).split('.');
+  return (n < 0 ? '-' : '') + i.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + (dec ? ',' + dec : '');
+}
+
 function valueOf(field, form, op) {
   if (field.bind) return op.common[field.bind];
   return op.forms[form.id][field.id];
@@ -119,7 +129,7 @@ function drawZones(w, doc, pageIndex, top, airspace) {
   const header = (cont) => {
     const ph = page.getHeight();
     page.drawRectangle({ x: X0, y: ph - (y + 14), width: W, height: 14, color: rgb(0.65, 0.65, 0.65), borderColor: rgb(0.4, 0.4, 0.4), borderWidth: 0.5 });
-    const t = clean(`ZONAS GEOGRÁFICAS UAS EN LA ZONA DE VUELO (ENAIRE Drones) · radio ${airspace.radius} m${cont ? ' (continuación)' : ''}`);
+    const t = clean(`ANEXO 0.3/0.4 · ZONAS GEOGRÁFICAS UAS EN LA ZONA EVALUADA (ENAIRE Drones) · radio ${airspace.radius} m${cont ? ' (cont.)' : ''}`);
     const tw = f.bold.widthOfTextAtSize(t, 8);
     page.drawText(t, { x: X0 + (W - tw) / 2, y: ph - (y + 10.2), size: 8, font: f.bold });
     y += 18;
@@ -156,41 +166,6 @@ function drawZones(w, doc, pageIndex, top, airspace) {
   page.drawLine({ start: { x: X0, y: page.getHeight() - y }, end: { x: X1, y: page.getHeight() - y }, thickness: 0.6, color: rgb(0.3, 0.3, 0.3) });
 }
 
-// Lista de material sobre las casillas impresas del formato (03).
-function drawSlots(w, f, d) {
-  // Opciones impresas que ya no se usan (p. ej. «Walkie talkie»): se tapan.
-  for (const [x, top, wd, h] of f.pdfErase || []) {
-    w.page(f.page).drawRectangle({ x, y: w.Y(f.page, top + h), width: wd, height: h, color: rgb(1, 1, 1) });
-  }
-  const pg = w.page(f.page);
-  for (const [x0, t0, x1, t1] of f.pdfLines || []) {
-    pg.drawLine({ start: { x: x0, y: w.Y(f.page, t0) }, end: { x: x1, y: w.Y(f.page, t1) }, thickness: 0.4, color: rgb(0, 0, 0) });
-  }
-  for (const [x, top] of f.pdfBoxes || []) {
-    pg.drawRectangle({ x: x + 0.4, y: w.Y(f.page, top + 7.7), width: 7.3, height: 7.3, borderWidth: 0.8, borderColor: rgb(0, 0, 0) });
-  }
-  for (const l of f.pdfLabels || []) {
-    w.page(f.page).drawText(clean(l.text), { x: l.x, y: w.Y(f.page, l.base), size: l.size, font: w.f.reg, color: rgb(0, 0, 0) });
-  }
-  const sel = Array.isArray(d[f.id + '_sel']) ? d[f.id + '_sel'] : [];
-  const extras = [];
-  for (const o of f.checklist) {
-    if (!sel.includes(o)) continue;
-    if (f.pdfSlots[o]) w.cross(f.page, f.pdfSlots[o][0], f.pdfSlots[o][1]);
-    else extras.push(o === f.otherLabel ? (d[f.id + '_otros'] || '').trim() : o);
-  }
-  const items = extras.filter(Boolean);
-  if (!items.length) return;
-  const n = f.pdfOthers.length;
-  const per = Math.ceil(items.length / n);
-  f.pdfOthers.forEach((slot, i) => {
-    const part = items.slice(i * per, (i + 1) * per);
-    if (!part.length) return;
-    w.cross(f.page, slot.box[0], slot.box[1]);
-    w.text(f.page, slot.rect, part.join(', '), { max: slot.max || 6.5, min: 3.5 });
-  });
-}
-
 export async function buildFormPdf(form, op) {
   const doc = await PDFDocument.load(await templateBytes(form.file), { ignoreEncryption: true, throwOnInvalidObject: false, updateMetadata: false });
   // Se retiran los campos interactivos originales para que el documento quede cerrado.
@@ -202,13 +177,15 @@ export async function buildFormPdf(form, op) {
   let pendingZones = null;
 
   for (const field of form.fields) {
+    if (!applies(field, op)) continue; // apartados STS/FTS que no proceden: en blanco
     const v = valueOf(field, form, op);
     switch (field.type) {
       case 'radio': {
         const sel = field.multi ? (Array.isArray(v) ? v : v ? [v] : []) : [v];
         field.options.forEach((opt, i) => { if (sel.includes(opt)) { const [x0, top] = field.pos[i]; w.dot(field.page, x0, top, field.d); } });
-        if (field.text && data[field.text.id]) w.text(field.page, field.text.rect, data[field.text.id], { max: 8, min: 4 });
-        if (field.obs && data[field.obs.id]) w.text(field.page, field.obs.rect, data[field.obs.id], { max: 8, min: 4.5 });
+        const tv = field.text && data[field.text.id];
+        if (tv) w.text(field.page, field.text.rect, field.text.date ? fmtDate(tv) : tv, { max: 8, min: 3.5, align: field.text.date ? 'center' : 'left' });
+        if (field.obs && data[field.obs.id]) w.text(field.page, field.obs.rect, data[field.obs.id], { max: 8, min: 3.5 });
         break;
       }
       case 'multi': {
@@ -216,16 +193,33 @@ export async function buildFormPdf(form, op) {
         field.options.forEach((opt, i) => { if (sel.includes(opt)) { const [x0, top] = field.pos[i]; w.dot(field.page, x0, top, field.d); } });
         break;
       }
-      case 'check':
-        if (v) w.cross(field.page, field.pos[0], field.pos[1], field.d);
-        if (v && field.text && data[field.text.id]) w.text(field.page, field.text.rect, data[field.text.id], { max: 6.5, min: 4 });
-        break;
       case 'text':
-        if (field.pdfSlots) { drawSlots(w, field, data); break; }
-        if (v) w.text(field.page, field.rect, v, { max: field.fontSize || 9, align: field.align });
+        if (field.checklist) {
+          const sel = field.bind ? (Array.isArray(v) ? v : []) : (Array.isArray(data[field.id + '_sel']) ? data[field.id + '_sel'] : []);
+          for (const o of sel) if (field.pdfChecks[o]) w.cross(field.page, field.pdfChecks[o][0], field.pdfChecks[o][1]);
+          const ot = (data[field.id + '_otros'] || '').trim();
+          if (field.otherRect && sel.includes(field.otherLabel) && ot) w.text(field.page, field.otherRect, ot, { max: 8, min: 3.5 });
+          break;
+        }
+        if (v) w.text(field.page, field.rect, v, { max: field.fontSize || 9, min: 3.5, align: field.align });
         break;
       case 'date':
         if (v) w.text(field.page, field.rect, fmtDate(v), { max: field.fontSize || 7, min: 4, align: 'center' });
+        break;
+      case 'list':
+        (Array.isArray(v) ? v : []).filter((x) => String(x || '').trim()).slice(0, field.rects.length)
+          .forEach((t, i) => w.text(field.page, field.rects[i], t, { max: 8, min: 4 }));
+        break;
+      case 'semantic': {
+        const m = data[field.id] || {};
+        if (m.ref) w.cross(field.page, field.refCheck[0], field.refCheck[1]);
+        for (const k of Object.keys(field.rects)) {
+          if (m[k] !== undefined && String(m[k]).trim() !== '') w.text(field.page, field.rects[k], fmtNum(m[k]), { max: 8, min: 4, align: 'center' });
+        }
+        break;
+      }
+      case 'image':
+        if (v) await w.image(field.page, field.rect, v);
         break;
       case 'signature':
         if (v) await w.image(field.page, field.rect, v);
@@ -242,12 +236,18 @@ export async function buildFormPdf(form, op) {
         const a = data.airspace;
         if (a?.enaireImg) await w.image(field.page, field.rect, a.enaireImg, { fit: 'contain' });
         if (a?.satImg) await w.image(field.satPage, field.satRect, a.satImg, { fit: 'contain' });
-        if (a?.zones) pendingZones = { page: field.zonesPage, top: field.zonesTop, a };
+        if (a?.zones) pendingZones = a;
         break;
       }
     }
   }
-  if (pendingZones) drawZones(w, doc, pendingZones.page, pendingZones.top, pendingZones.a);
+  // Anexo: texto de ENAIRE Drones de cada zona geográfica UAS (al final del documento)
+  if (pendingZones) {
+    const size = w.page(0).getSize();
+    doc.addPage([size.width, size.height]);
+    w.pages = doc.getPages();
+    drawZones(w, doc, w.pages.length - 1, 50, pendingZones);
+  }
   doc.setTitle(form.title);
   doc.setCreator('Listas de verificación UAS · Agentes del Medio Natural');
   doc.setProducer('pdf-lib');

@@ -181,11 +181,12 @@ export function zoneTitle(z) {
 
 /** Sugerencias para los apartados 0.4.x a partir de las zonas encontradas. */
 export function classify(zones) {
-  const has = { ctr: false, aerodromo: false, restringida: false, militar: false, infra: false, zrvf: false, medio: false };
+  const has = { ctr: false, aerodromo: false, restringida: false, militar: false, infra: false, zrvf: false, medio: false, urbano: false };
   for (const z of zones) {
     if (z.capa === 'medio') { has.medio = true; continue; }
     const t = `${z.identifier} ${z.name} ${z.message}`;
     if (z.capa === 'infra') has.infra = true;
+    if (z.capa === 'urbano') { has.urbano = true; continue; }
     if (/vuelo fotogr[aá]fico|CECAF/i.test(t)) { has.zrvf = true; continue; }
     if (/\b(CTR|ATZ|FIZ|TMA)\b|espacio a[eé]reo controlado|zona de informaci[oó]n de vuelo/i.test(t)) has.ctr = true;
     if (/aer[oó]dromo|aeropuerto|helipuerto|seguridad operacional de/i.test(t)) has.aerodromo = true;
@@ -193,4 +194,42 @@ export function classify(zones) {
     if (/militar|defensa nacional|seguridad del estado|instalaci[oó]n penitenciaria/i.test(t)) has.militar = true;
   }
   return has;
+}
+
+/**
+ * Geometrías (lon/lat) de las zonas indicadas, dentro de un cuadrado de «half» metros
+ * alrededor del punto. Se usa para tramar en el plano 0.8 las zonas excluidas (0.4.9).
+ */
+export async function zoneGeometries(zones, lat, lon, half) {
+  const dLat = half / 110540, dLon = half / (111320 * Math.cos((lat * Math.PI) / 180));
+  const bbox = [lat - dLat, lon - dLon, lat + dLat, lon + dLon];
+  const out = [];
+  const aero = zones.filter((z) => z.capa !== 'medio');
+  for (const layer of LAYERS) {
+    const wanted = aero.filter((z) => z.capa === layer.capa);
+    if (!wanted.length) continue;
+    const feats = await fetchLayer(layer, bbox);
+    for (const f of feats) {
+      const p = f.properties || {};
+      if (wanted.some((z) => z.identifier === val(p.identifier) && z.name === val(p.name))) out.push(...polygonsOf(f.geometry));
+    }
+  }
+  for (const layer of ENP_LAYERS) {
+    const wanted = zones.filter((z) => z.capa === 'medio' && z.tipoMedio === layer.corto);
+    if (!wanted.length) continue;
+    const url = enaireUrl(`${ENAIRE_ENP}/${layer.id}/query`, {
+      geometry: JSON.stringify({ xmin: bbox[1], ymin: bbox[0], xmax: bbox[3], ymax: bbox[2], spatialReference: { wkid: 4326 } }),
+      geometryType: 'esriGeometryEnvelope', inSR: '4326', spatialRel: 'esriSpatialRelIntersects',
+      outFields: '*', returnGeometry: 'true', outSR: '4326', maxAllowableOffset: '0.0002', f: 'json',
+    });
+    const res = await fetch(url, { mode: 'cors' });
+    if (!res.ok) throw new Error(`ENAIRE ${layer.etiqueta}: HTTP ${res.status}`);
+    const data = await res.json();
+    if (data.error || !Array.isArray(data.features)) throw new Error(`ENAIRE ${layer.etiqueta}: respuesta no válida`);
+    for (const f of data.features) {
+      const a = f.attributes || {};
+      if (wanted.some((z) => z.identifier === val(a.SITECODE) && z.name === val(a.SITENAME)) && f.geometry?.rings) out.push(f.geometry.rings);
+    }
+  }
+  return out; // lista de polígonos: [anillo exterior, huecos...] con puntos [lon, lat]
 }

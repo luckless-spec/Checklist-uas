@@ -1,9 +1,9 @@
-import { FORMS, FORM_BY_ID, MATRICE, MAVIC } from './schema.js';
+import { FORMS, FORM_BY_ID, applies, ESPECIFICA, SORA, MS_REF, CON_FTS } from './schema.js';
 import { listOps, getOp, putOp, delOp, getKV, setKV } from './db.js';
 import { openSignaturePad } from './signature.js';
 import { parseCoords, formatCoords, formatEnaire, toMerc, fromMerc } from './geo.js';
-import { queryZones, classify, zoneTitle, ENAIRE_EXPORT, ENAIRE_ENP, exportUrl } from './enaire.js';
-import { renderMap } from './mapshot.js';
+import { queryZones, classify, zoneTitle, zoneGeometries, ENAIRE_EXPORT, ENAIRE_ENP, exportUrl } from './enaire.js';
+import { renderMap, renderPlan } from './mapshot.js';
 import { buildFormPdf, mergePdfs } from './pdfexport.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -17,17 +17,29 @@ let showErrors = false;
 // Modelo
 // --------------------------------------------------------------------------
 export const asArr = (v) => (Array.isArray(v) ? v : v ? [v] : []);
+export const selOf = (f, d, common) => asArr(f.bind ? common[f.bind] : d[f.id + '_sel']);
 export function checklistText(f, d) {
   const sel = asArr(d[f.id + '_sel']);
   return f.checklist.filter((o) => sel.includes(o))
     .map((o) => (o === f.otherLabel ? `Otros: ${(d[f.id + '_otros'] || '').trim()}` : o)).join(', ');
 }
 const today = () => new Date().toISOString().slice(0, 10);
+const yymmdd = (iso) => (iso || today()).slice(2).replace(/-/g, '');
+const autoTitle = (op) => `${yymmdd(op.common.fecha)} - ${settings.agent || 'Nombre y apellidos del piloto'}`;
+const MS_KEYS = [['dist', 'Distancia máxima', 'Geografía del vuelo (máxima)'], ['hfg', 'Altura HFG (AGL)', 'Geografía del vuelo (máxima)'],
+  ['scv', 'Anchura SCV', 'Volumen de contingencia (mínimo)'], ['hcv', 'Altura HCV', 'Volumen de contingencia (mínimo)'],
+  ['sgrb', 'Anchura SGRB', 'Margen por riesgo en tierra (mínimo)'], ['ady', 'Distancia', 'Área adyacente (mínima)']];
+const num = (v) => {
+  let t = String(v ?? '').trim();
+  if (!t) return NaN;
+  if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, ''); // 5.000
+  return Number(t.replace(',', '.'));
+};
 function newOp() {
   const op = {
     id: 'op' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
     created: new Date().toISOString(), updated: new Date().toISOString(),
-    common: { conops: '', fecha: today(), aeronave: '', tipoOp: '' },
+    common: { conops: '', fecha: today(), aeronave: [], tipoOp: '', fts: '', activacion: '' },
     forms: {},
   };
   for (const f of FORMS) {
@@ -38,6 +50,7 @@ function newOp() {
     }
   }
   op.forms.f01.airspace = { radius: settings.radius || 250 };
+  if (settings.agent) op.forms.f01.titulo = autoTitle(op);
   return op;
 }
 let saveTimer;
@@ -64,25 +77,46 @@ export function missing(form, op = current) {
   const empty = (v) => v === undefined || v === null || String(v).trim() === '';
   const val = (f) => (f.bind ? op.common[f.bind] : d[f.id]);
   for (const f of form.fields) {
+    if (!applies(f, op)) continue;
     const label = (f.code ? f.code + ' ' : '') + (f.label || f.text?.label || '');
     switch (f.type) {
-      case 'radio':
-        if (f.multi ? !asArr(val(f)).length : empty(val(f))) out.push({ id: f.id, label: label || f.id });
-        if (f.text && !(f.text.requiredUnless && val(f) === f.text.requiredUnless) && val(f) !== 'N/A' && empty(d[f.text.id]))
-          out.push({ id: f.id, label: `${f.code} ${f.text.label || 'Especificar'}` });
+      case 'radio': {
+        const v = val(f);
+        if (f.multi ? !asArr(v).length : empty(v)) out.push({ id: f.id, label: label || f.id });
+        if (f.text) {
+          const need = f.text.requiredIf ? v === f.text.requiredIf : !(f.text.requiredUnless && v === f.text.requiredUnless) && v !== 'N/A';
+          if (need && !empty(v) && empty(d[f.text.id])) out.push({ id: f.id, label: `${f.code || f.label} · ${f.text.label || 'Especificar'}` });
+        }
         if (f.obs && empty(d[f.obs.id])) out.push({ id: f.id, label: `${f.code} Observaciones` });
         break;
+      }
       case 'text': case 'date':
         if (f.checklist) {
-          const sel = asArr(d[f.id + '_sel']);
+          const sel = selOf(f, d, op.common);
           if (!sel.length) out.push({ id: f.id, label });
-          else if (sel.includes(f.otherLabel) && empty(d[f.id + '_otros'])) out.push({ id: f.id, label: `${f.label}: especificar «Otros»` });
+          else if (f.otherLabel && sel.includes(f.otherLabel) && empty(d[f.id + '_otros'])) out.push({ id: f.id, label: `${f.label}: especificar «${f.otherLabel.replace(/ \(.*/, '')}»` });
         } else if (f.choices) {
           if (!f.choices.includes(val(f))) out.push({ id: f.id, label });
         } else if (empty(val(f))) out.push({ id: f.id, label });
+        else if (f.numeric && !Number.isFinite(num(val(f)))) out.push({ id: f.id, label: `${label} (número)` });
         break;
       case 'multi':
         if (!asArr(val(f)).length) out.push({ id: f.id, label });
+        break;
+      case 'list': {
+        const need = !f.requiredIf || d[f.requiredIf.id] === f.requiredIf.value;
+        if (need && !asArr(d[f.id]).some((x) => !empty(x))) out.push({ id: f.id, label: `0.4.9 ${f.label}: relacione al menos una zona` });
+        break;
+      }
+      case 'semantic': {
+        const m = d[f.id] || {};
+        for (const [k, l] of [...MS_KEYS, ['vel', 'Velocidad operacional máx.']]) {
+          if (!Number.isFinite(num(m[k]))) out.push({ id: f.id, label: `0.7 ${l}` });
+        }
+        break;
+      }
+      case 'image':
+        if (empty(d[f.id])) out.push({ id: f.id, label: f.label });
         break;
       case 'signature':
         if (empty(d[f.id])) out.push({ id: f.id, label: f.label });
@@ -101,13 +135,45 @@ export function missing(form, op = current) {
       case 'airspace': {
         const a = d.airspace || {};
         if (!a.enaireImg) out.push({ id: f.id, label: '0.3 Imagen ENAIRE Drones' });
-        if (!a.satImg) out.push({ id: f.id, label: 'Zona de vuelo (mapa satélite)' });
+        if (!a.satImg) out.push({ id: f.id, label: '0.5 Zona de vuelo (mapa)' });
         if (!a.zones) out.push({ id: f.id, label: 'Evaluación de zonas UAS (ENAIRE)' });
         break;
       }
     }
   }
   return out;
+}
+
+/** Avisos (no impiden exportar): incoherencias con lo que exige el formato. */
+export function warnings(form, op = current) {
+  const w = [];
+  const c = op.common, d = op.forms[form.id];
+  const especifica = ESPECIFICA.includes(c.conops), sora = SORA.includes(c.conops);
+  const bvlos = String(op.forms.f01.tipoVuelo || '').startsWith('BVLOS');
+  if (form.id === 'f01') {
+    if (bvlos && c.conops && !especifica) w.push('BVLOS solo está permitido en categoría específica.');
+    if (bvlos && sora && c.fts === 'No') w.push('En los ConOps SORA, el vuelo BVLOS exige paracaídas y FTS.');
+    if (d.riesgoTierra === 'No (no se puede volar)' && applies({ tag: 'STS' }, op)) w.push('0.9: los valores de población no cumplen los límites → NO SE PUEDE VOLAR.');
+    if (d.arcd === 'Sí (no se puede volar)' && applies({ tag: 'STS' }, op)) w.push('0.10: existe ARC-d en el área adyacente → NO SE PUEDE VOLAR.');
+    const m = d.ms || {};
+    if (sora && applies({ tag: 'STS' }, op) && !m.ref) {
+      const bad = [];
+      if (num(m.dist) > MS_REF.dist) bad.push('la distancia máxima supera 1.000 m');
+      if (num(m.hfg) > MS_REF.hfg) bad.push('la altura HFG supera 120 m');
+      if (num(m.scv) < MS_REF.scv) bad.push('la anchura SCV es menor de 105 m');
+      if (num(m.hcv) < MS_REF.hcv) bad.push('la altura HCV es menor de 145 m');
+      if (num(m.sgrb) < MS_REF.sgrb) bad.push('la anchura SGRB es menor de 200 m');
+      if (num(m.ady) < MS_REF.ady) bad.push('el área adyacente es menor de 5.000 m');
+      if (num(m.vel) > MS_REF.vel) bad.push('la velocidad supera 23 m/s');
+      if (bad.length) w.push('0.7 (SORA): ' + bad.join('; ') + '.');
+    }
+  }
+  if ((form.id === 'f03' || form.id === 'f04') && c.fts === 'Sí') {
+    const sin = asArr(c.aeronave).filter((s) => !CON_FTS.includes(s));
+    if (sin.length) w.push(`Vuelo con paracaídas y FTS: ${sin.join(', ')} no figura como equipado con paracaídas y FTS.`);
+  }
+  if (c.conops && !especifica && c.fts === 'Sí') w.push('El vuelo con paracaídas y FTS se aplica a la categoría específica (ConOps SORA).');
+  return w;
 }
 
 // --------------------------------------------------------------------------
@@ -308,63 +374,118 @@ function radioCircles(form, f, cls = 'opts') {
   return `<div class="${cls}" role="radiogroup">${f.options.map((o, i) =>
     `<button type="button" class="rd${v === o ? ' on' : ''}" data-f="${f.id}" data-i="${i}" aria-label="${esc(o)}" aria-pressed="${v === o}"><i></i>${cls === 'opts' ? '' : `<span>${esc(o)}</span>`}</button>`).join('')}</div>`;
 }
+const tagBadge = (t) => (t ? `<b class="tag tag-${t.toLowerCase()}">${t}</b>` : '');
+const hintHtml = (f) => (f.hint ? `<small class="hint">${esc(f.hint)}</small>` : '');
+function naReason(f) {
+  return f.tag === 'STS' ? 'solo categoría específica: en A1/A3 y A2 se deja en blanco' : 'solo vuelos con paracaídas y FTS: se deja en blanco';
+}
+
+function checklistHtml(form, f) {
+  const d = current.forms[form.id];
+  const sel = selOf(f, d, current.common);
+  if (f.layout === 'serials') {
+    const uas = asArr(current.forms.f01.uas).map((u) => u.split(' ')[0].toLowerCase());
+    return `<div class="item serials" data-id="${f.id}"><div class="serials-lbl">AERONAVE<small>(marque todos los UAS que se utilicen)</small></div><div class="serials-body">${f.groups.map((g) => `
+      <div class="sg-title${uas.length && !uas.some((u) => g.label.toLowerCase().includes(u)) ? ' dim' : ''}">${esc(g.label)}</div>
+      <div class="sg">${f.checklist.slice(g.from, g.to).map((o) =>
+        `<button type="button" class="sn${sel.includes(o) ? ' on' : ''}${f.fts.includes(o) ? ' fts' : ''}" data-cl="${f.id}" data-o="${esc(o)}"><span>${esc(o)}</span><i></i></button>`).join('')}</div>`).join('')}
+      <small class="hint">Fondo naranja y número en negrita: UAS equipado con paracaídas y FTS (SORA LCI y Furtivismo: únicos habilitados para BVLOS).</small></div></div>`;
+  }
+  const copy = f.copyFrom ? `<button type="button" class="link" data-copy="${f.id}">Copiar lo marcado en la ${esc(f.copyFrom.label)}</button>` : '';
+  return `<div class="item text" data-id="${f.id}"><span class="tl">${tagBadge(f.tag)}${esc(f.label)}</span>${hintHtml(f)}${copy}<div class="clist">${f.checklist.map((o) =>
+    `<button type="button" class="cb${sel.includes(o) ? ' on' : ''}" data-cl="${f.id}" data-o="${esc(o)}"><i></i><span>${esc(o)}</span></button>`).join('')}</div>
+    ${f.otherLabel && sel.includes(f.otherLabel) ? `<input class="sub-input" data-clo="${f.id}" value="${esc(d[f.id + '_otros'] || '')}" placeholder="Especificar">` : ''}</div>`;
+}
 
 function fieldHtml(form, f) {
   const d = current.forms[form.id];
+  if (!applies(f, current)) {
+    if (f.type === 'header' || f.type === 'subheader') {
+      return `<div class="${f.type === 'header' ? 'hdr' : 'shdr'} off"><span class="code">${esc(f.code)}</span><span class="lbl">${esc(f.label)} ${tagBadge(f.tag)}</span></div>`;
+    }
+    if (f.type === 'note' || f.type === 'legend') return '';
+    return `<div class="item off" data-id="${f.id}"><span class="code">${esc(f.code || '')}</span><span class="lbl">${tagBadge(f.tag)}<em>${esc(f.label ? f.label.slice(0, 70) + (f.label.length > 70 ? '…' : '') : '')}</em> <small>No procede (${naReason(f)})</small></span></div>`;
+  }
   switch (f.type) {
-    case 'header': return `<div class="hdr"><span class="code">${esc(f.code)}</span><span class="lbl">${esc(f.label)}</span>${optCols(f.cols)}</div>`;
-    case 'subheader': return `<div class="shdr"><span class="code">${esc(f.code)}</span><span class="lbl">${esc(f.label)}</span>${optCols(f.cols)}</div>`;
-    case 'note': return `<div class="note">${esc(f.label)}</div>`;
+    case 'header': return `<div class="hdr"><span class="code">${esc(f.code)}</span><span class="lbl">${esc(f.label)} ${tagBadge(f.tag)}</span>${optCols(f.cols)}</div>`;
+    case 'subheader': return `<div class="shdr"><span class="code">${esc(f.code)}</span><span class="lbl">${esc(f.label)} ${tagBadge(f.tag)}</span>${optCols(f.cols)}</div>`;
+    case 'note': return `<div class="note${f.small ? ' small' : ''}${f.warn ? ' warn' : ''}">${esc(f.label)}</div>`;
+    case 'legend': return `<details class="legend"><summary>Cómo cumplimentar este registro</summary>
+      <p><b>Sin etiqueta</b> — COMÚN. Obligatorio en todos los vuelos, cualquiera que sea la categoría (A1/A3, A2, STS y SORA). Si el apartado no procede en ese vuelo (p. ej., no hay aeródromos próximos), marque N/A.</p>
+      <p>${tagBadge('STS')} SOLO CATEGORÍA ESPECÍFICA. Obligatorio solo en STS-01, STS-02, STS-NE-01, STS-NE-02, SORA LCI y SORA Furtivismo. En vuelos A1/A3 y A2 se deja en blanco (la app los oculta).</p>
+      <p>${tagBadge('FTS')} SOLO VUELOS CON PARACAÍDAS Y FTS. Obligatorio solo si el UAS vuela con paracaídas y sistema de terminación de vuelo (imprescindible en BVLOS con los ConOps SORA). En el resto de vuelos se deja en blanco (la app los oculta).</p></details>`;
     case 'radio': {
-      if (f.layout === 'grid3') {
+      if (f.layout === 'grid4') {
         const v = getVal(form, f);
-        return `<div class="item conops" data-id="${f.id}"><div class="conops-lbl">CONOPS</div><div class="conops-grid">${f.options.map((o, i) =>
-          `<button type="button" class="cg${v === o ? ' on' : ''}" data-f="${f.id}" data-i="${i}"><span>${esc(o)}</span><i></i></button>`).join('')}</div></div>`;
+        return `<div class="item conops" data-id="${f.id}"><div class="conops-lbl">CONOPS</div><div class="conops-grid g4">${[0, 4, 1, 5, 2, 6, 3, 7].map((i) => [f.options[i], i]).map(([o, i]) =>
+          `<button type="button" class="cg${v === o ? ' on' : ''}${ESPECIFICA.includes(o) ? ' esp' : ''}" data-f="${f.id}" data-i="${i}"><span>${esc(o)}</span><i></i></button>`).join('')}</div></div>`;
       }
-      if (f.layout === 'serials') {
-        const sel = asArr(getVal(form, f));
-        const uas = asArr(current.forms.f01.uas).map((u) => u.split(' ')[0].toLowerCase());
-        return `<div class="item serials" data-id="${f.id}"><div class="serials-lbl">AERONAVE<small>(puede marcar varias)</small></div><div class="serials-body">${f.groups.map((g) => `
-          <div class="sg-title${uas.length && !uas.some((u) => g.label.toLowerCase().includes(u)) ? ' dim' : ''}">${esc(g.label)}</div>
-          <div class="sg">${f.options.slice(g.from, g.to).map((o, k) => {
-            const i = g.from + k;
-            return `<button type="button" class="sn${sel.includes(o) ? ' on' : ''}" data-f="${f.id}" data-i="${i}"><span>${esc(o)}</span><i></i></button>`;
-          }).join('')}</div>`).join('')}</div></div>`;
+      let extra = '';
+      const v = getVal(form, f);
+      if (f.text && (!f.text.requiredIf || v === f.text.requiredIf)) {
+        extra += f.text.date
+          ? `<label class="sub-date"><span>${esc(f.text.label)}</span><input type="date" data-t="${f.text.id}" value="${esc(d[f.text.id] || '')}"></label>`
+          : `<input class="sub-input" data-t="${f.text.id}" value="${esc(d[f.text.id] || '')}" placeholder="${esc(f.text.label || 'Especificar')}">`;
       }
       if (f.layout === 'inline') {
-        return `<div class="item inline" data-id="${f.id}"><div class="ilbl">${esc(f.label)}</div>${radioCircles(form, f, 'iopts')}</div>`;
+        const stop = f.stop && v === f.stop ? '<div class="stop">NO SE PUEDE VOLAR</div>' : '';
+        return `<div class="item inline" data-id="${f.id}"><div class="ilbl">${tagBadge(f.tag || f.badge)}${esc(f.label)}</div>${radioCircles(form, f, 'iopts')}${extra}${hintHtml(f)}${stop}</div>`;
       }
-      const sugg = d._sugg && d._sugg[f.id] && d._sugg[f.id] === getVal(form, f) ? '<em class="sugg">sugerido por ENAIRE</em>' : '';
-      let extra = '';
-      if (f.text) extra += `<input class="sub-input" data-t="${f.text.id}" value="${esc(d[f.text.id] || '')}" placeholder="${esc(f.text.label || 'Especificar')}">`;
+      const sugg = d._sugg && d._sugg[f.id] && d._sugg[f.id] === v ? '<em class="sugg">sugerido por ENAIRE</em>' : '';
       if (f.obs) extra += `<label class="obs"><span>Observaciones</span><input data-t="${f.obs.id}" value="${esc(d[f.obs.id] || '')}"></label>`;
-      return `<div class="item${f.sub ? ' sub' : ''}${f.bold ? ' bold' : ''}" data-id="${f.id}">
-        <span class="code">${esc(f.code || '')}</span><span class="lbl">${esc(f.label)}${sugg}${extra}</span>${radioCircles(form, f)}</div>`;
+      return `<div class="item${f.sub ? ' sub' : ''}${f.bold ? ' bold' : ''}${f.tag ? ' tagged' : ''}" data-id="${f.id}">
+        <span class="code">${esc(f.code || '')}${tagBadge(f.tag)}</span><span class="lbl">${esc(f.label)}${sugg}${hintHtml(f)}${extra}</span>${radioCircles(form, f)}</div>`;
     }
     case 'multi': {
       const sel = asArr(getVal(form, f));
       return `<div class="item inline" data-id="${f.id}"><div class="ilbl">${esc(f.label)} <small class="muted">(puede marcar ambos)</small></div><div class="iopts">${f.options.map((o) =>
-        `<button type="button" class="rd sq${sel.includes(o) ? ' on' : ''}" data-ml="${f.id}" data-o="${esc(o)}"><i></i><span>${esc(o)}</span></button>`).join('')}</div></div>`;
+        `<button type="button" class="rd${sel.includes(o) ? ' on' : ''}" data-ml="${f.id}" data-o="${esc(o)}"><i></i><span>${esc(o)}</span></button>`).join('')}</div></div>`;
     }
     case 'text': case 'date': {
+      if (f.checklist) return checklistHtml(form, f);
       if (f.choices) {
         const v = getVal(form, f);
         return `<div class="item inline" data-id="${f.id}"><div class="ilbl">${esc(f.label)}</div><div class="iopts">${f.choices.map((o) =>
           `<button type="button" class="rd${v === o ? ' on' : ''}" data-ch="${f.id}" data-o="${esc(o)}"><i></i><span>${esc(o)}</span></button>`).join('')}</div></div>`;
       }
-      if (f.checklist) {
-        const sel = asArr(d[f.id + '_sel']);
-        const copy = f.copyFrom ? `<button type="button" class="link" data-copy="${f.id}">Copiar lo marcado en la ${esc(f.copyFrom.label)}</button>` : '';
-        return `<div class="item text" data-id="${f.id}"><span class="tl">${esc(f.label)}</span>${copy}<div class="clist">${f.checklist.map((o) =>
-          `<button type="button" class="cb${sel.includes(o) ? ' on' : ''}" data-cl="${f.id}" data-o="${esc(o)}"><i></i><span>${esc(o)}</span></button>`).join('')}</div>
-          ${sel.includes(f.otherLabel) ? `<input class="sub-input" data-clo="${f.id}" value="${esc(d[f.id + '_otros'] || '')}" placeholder="Especificar otros medios">` : ''}</div>`;
-      }
       const v = getVal(form, f) || '';
       const inp = f.type === 'date' ? `<input type="date" data-v="${f.id}" value="${esc(v)}">`
         : f.multiline ? `<textarea data-v="${f.id}" rows="2" ${f.readonly ? 'readonly' : ''}>${esc(v)}</textarea>`
-        : `<input data-v="${f.id}" value="${esc(v)}" ${f.readonly ? 'readonly' : ''}>`;
-      const me = f.autofill === 'agent' && settings.agent ? `<button type="button" class="link" data-me="${f.id}">Usar mi nombre</button>` : '';
-      return `<div class="item text" data-id="${f.id}"><label><span class="tl">${esc(f.label)}</span>${inp}</label>${f.hint ? `<small class="hint">${esc(f.hint)}</small>` : ''}${me}</div>`;
+        : `<input data-v="${f.id}" value="${esc(v)}" ${f.readonly ? 'readonly' : ''} ${f.numeric ? 'inputmode="decimal"' : ''}>`;
+      let btns = '';
+      if (f.autofill === 'agent' && settings.agent) btns += `<button type="button" class="link" data-me="${f.id}">Usar mi nombre</button>`;
+      if (f.autoTitle) btns += `<button type="button" class="link" data-auto="${f.id}">Rellenar «${esc(autoTitle(current))}»</button>`;
+      if (f.quick) btns += f.quick.map((q) => `<button type="button" class="chip" data-q="${f.id}" data-o="${esc(q)}">${esc(q)}</button>`).join('');
+      return `<div class="item text" data-id="${f.id}"><label><span class="tl">${tagBadge(f.tag)}${esc(f.label)}</span>${inp}</label>${hintHtml(f)}${btns}</div>`;
+    }
+    case 'list': {
+      const vals = asArr(d[f.id]);
+      const zones = current.forms.f01.airspace?.zones || [];
+      const names = zones.map(zoneTitle).filter((n) => !vals.includes(n));
+      const need = !f.requiredIf || d[f.requiredIf.id] === f.requiredIf.value;
+      return `<div class="item list" data-id="${f.id}"><span class="tl">${esc(f.label)}</span>
+        <small class="hint">${need ? 'Relacione las zonas para las que no se dispone de permiso (se excluyen del vuelo).' : 'Solo si en 0.4.9 marca «Sí». Puede dejarse vacío.'}</small>
+        ${f.rects.map((_, i) => `<div class="li-row"><b>${i + 1}</b><input data-li="${f.id}" data-i="${i}" value="${esc(vals[i] || '')}" placeholder="Denominación en ENAIRE Drones"></div>`).join('')}
+        ${names.length ? `<div class="zchips"><small>Añadir zona encontrada:</small>${names.map((n) => `<button type="button" class="chip" data-lz="${f.id}" data-o="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}</div>`;
+    }
+    case 'semantic': {
+      const m = d[f.id] || {};
+      const ro = m.ref ? 'readonly' : '';
+      const cell = (k) => `<input data-ms="${k}" value="${esc(m[k] ?? '')}" inputmode="decimal" ${ro}>`;
+      return `<div class="item semantic" data-id="${f.id}">
+        <button type="button" class="cb${m.ref ? ' on' : ''}" data-msref="1"><i></i><span><b>Los valores de esta operación coinciden con los de referencia SORA LCI / Furtivismo.</b> Al marcar la casilla se copian y la velocidad operacional máxima queda fijada en 23 m/s.</span></button>
+        <table class="ms"><thead><tr><th>Distancias en metros</th><th>Referencia</th><th>Esta operación</th></tr></thead><tbody>
+        ${MS_KEYS.map(([k, l, g]) => `<tr><td><small>${esc(g)}</small><br>${esc(l)}</td><td>${MS_REF[k].toLocaleString('es-ES')}</td><td>${cell(k)}</td></tr>`).join('')}
+        <tr><td>Velocidad operacional máx. (m/s)<br><small>23 m/s como máximo</small></td><td>23</td><td>${cell('vel')}</td></tr></tbody></table>
+        <small class="hint">La geografía de vuelo no puede superar la de referencia; el volumen de contingencia, el margen por riesgo en tierra y el área adyacente no pueden ser menores. La velocidad solo puede ser inferior a 23 m/s si no se usan los valores de referencia. En STS-01/STS-02 se aplican los valores del escenario estándar.</small></div>`;
+    }
+    case 'image': {
+      const v = d[f.id];
+      const gen = f.generator === 'plan' ? '<button type="button" class="btn primary" data-gen="plan">Generar plano automáticamente</button>' : '';
+      return `<div class="item image" data-id="${f.id}"><span class="tl">${tagBadge(f.tag)}${esc(f.label)}</span>${hintHtml(f)}
+        <div class="as-img">${v ? `<img src="${v}" alt="">` : '<div class="ph">Sin imagen</div>'}</div>
+        <div class="row-btns">${gen}<label class="btn ghost file-btn">📷 Subir imagen<input type="file" accept="image/*" data-img="${f.id}" hidden></label>
+        ${v ? `<button type="button" class="btn ghost" data-imgclear="${f.id}">Quitar</button>` : ''}</div></div>`;
     }
     case 'check': {
       const on = !!d[f.id];
@@ -409,9 +530,9 @@ function airspaceHtml(form, f) {
         <input id="as-radius" type="number" min="10" max="5000" step="10" inputmode="numeric" value="${a.radius || settings.radius || 250}"></label>
       <button type="button" class="btn primary" id="as-run">Generar capturas y evaluar zonas ENAIRE</button>
     </div>
-    <div class="as-img">${a.enaireImg ? `<img src="${a.enaireImg}" alt="Imagen ENAIRE Drones">` : '<div class="ph">Sin imagen</div>'}<small>(Imagen ENAIRE Drones)</small></div>
+    <div class="as-img">${a.enaireImg ? `<img src="${a.enaireImg}" alt="Imagen ENAIRE Drones">` : '<div class="ph">Sin imagen</div>'}<small>(Imagen ENAIRE Drones. En planes de zona extensa, la imagen debe abarcar todo el ámbito del plan: aumente el radio)</small></div>
     ${a.zones ? zonesHtml(a) : ''}
-    <div class="as-img">${a.satImg ? `<img src="${a.satImg}" alt="Mapa satélite">` : '<div class="ph">Sin imagen</div>'}<small>(Mapa de la zona de operaciones · satélite, zona de vuelo al 50 %)</small></div>
+    <div class="as-img">${a.satImg ? `<img src="${a.satImg}" alt="Mapa satélite">` : '<div class="ph">Sin imagen</div>'}<small>(0.5 Mapa de la zona de operaciones · satélite, zona de vuelo al 50 %)</small></div>
   </div>`;
 }
 function zonesHtml(a) {
@@ -441,6 +562,7 @@ function renderForm(form) {
       <span class="badge ${miss.length ? 'pend' : 'ok'}">${miss.length ? miss.length + ' pend.' : 'Completo'}</span></header>
     <main class="wrap doc">
       ${docHeader(form)}
+      ${warnBox(form)}
       <div class="fields">${form.fields.map((f) => fieldHtml(form, f)).join('')}</div>
       ${showErrors && miss.length ? `<div class="errbox"><b>Faltan ${miss.length} campo(s):</b><ul>${miss.slice(0, 40).map((m) => `<li><a href="#" data-goto="${esc(m.id)}">${esc(m.label)}</a></li>`).join('')}</ul></div>` : ''}
     </main>
@@ -450,6 +572,42 @@ function renderForm(form) {
     </footer>`;
   if (showErrors) app.querySelectorAll('.item').forEach((el) => { if (missIds.has(el.dataset.id)) el.classList.add('missing'); });
   bindForm(form);
+}
+function warnBox(form) {
+  const w = warnings(form);
+  return w.length ? `<div class="warnbox">${w.map((x) => `<p>⚠︎ ${esc(x)}</p>`).join('')}</div>` : '';
+}
+async function fileToDataUrl(file, max = 1800) {
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.drawImage(bmp, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.85);
+}
+async function generatePlan(form) {
+  const d = current.forms.f01, a = d.airspace || {};
+  if (a.lat == null) return toast('Primero genere el apartado 0.3 (coordenadas del despegue)', true);
+  const m = d.ms || {};
+  const ms = { dist: num(m.dist), scv: num(m.scv), sgrb: num(m.sgrb), ady: num(m.ady) };
+  if (!Object.values(ms).every((x) => Number.isFinite(x) && x >= 0) || !(ms.dist > 0)) return toast('Complete antes el modelo semántico (0.7)', true);
+  if (!navigator.onLine) return toast('Se necesita conexión para descargar la cartografía', true);
+  const f = form.fields.find((x) => x.id === 'plano');
+  const b = busy('Generando plano del modelo semántico…');
+  try {
+    const excl = asArr(d.excluidas).map((x) => String(x || '').trim()).filter(Boolean);
+    const zs = (a.zones || []).filter((z) => excl.includes(zoneTitle(z)));
+    const r4 = ms.dist + ms.scv + ms.sgrb + ms.ady;
+    let hatch = [];
+    if (zs.length) { b.set('Descargando las zonas excluidas (ENAIRE)…'); hatch = await zoneGeometries(zs, a.lat, a.lon, r4 * 2); }
+    b.set('Dibujando el plano…');
+    d.plano = await renderPlan({ lat: a.lat, lon: a.lon, ms, hatch, width: 1800, height: 1800 * (f.rect[3] / f.rect[2]) });
+    save(); b.close();
+    if (excl.length > zs.length) toast('Alguna zona excluida escrita a mano no se ha podido tramar (use los botones de zonas encontradas)', true);
+    rerender(form);
+  } catch (e) { b.close(); console.error(e); toast('No se pudo generar el plano: ' + e.message, true); }
 }
 function nextFormLabel(form) {
   const i = FORMS.indexOf(form);
@@ -497,12 +655,30 @@ function bindForm(form) {
     }
     if (t.dataset.ch) { const f = byId[t.dataset.ch]; setVal(form, f, getVal(form, f) === t.dataset.o ? '' : t.dataset.o); return rerender(form); }
     if (t.dataset.cl) {
-      const f = byId[t.dataset.cl]; const o = t.dataset.o; const k = f.id + '_sel';
-      const cur = asArr(d[k]);
-      d[k] = f.checklist.filter((x) => (x === o ? !cur.includes(x) : cur.includes(x)));
-      d[f.id] = checklistText(f, d); save();
+      const f = byId[t.dataset.cl]; const o = t.dataset.o;
+      const cur = selOf(f, d, current.common);
+      const next = f.checklist.filter((x) => (x === o ? !cur.includes(x) : cur.includes(x)));
+      if (f.bind) current.common[f.bind] = next;
+      else { d[f.id + '_sel'] = next; d[f.id] = checklistText(f, d); }
+      save();
       return rerender(form);
     }
+    if (t.dataset.q) { setVal(form, byId[t.dataset.q], t.dataset.o); return rerender(form); }
+    if (t.dataset.auto) { d[t.dataset.auto] = autoTitle(current); save(); return rerender(form); }
+    if (t.dataset.lz) {
+      const f = byId[t.dataset.lz]; const vals = asArr(d[f.id]).slice();
+      const i = [...Array(f.rects.length).keys()].find((k) => !String(vals[k] || '').trim());
+      if (i === undefined) return toast('La tabla solo admite 5 zonas', true);
+      vals[i] = t.dataset.o; d[f.id] = vals; save(); return rerender(form);
+    }
+    if (t.dataset.msref) {
+      const m = (d.ms ||= {});
+      m.ref = !m.ref;
+      if (m.ref) Object.assign(m, Object.fromEntries(Object.entries(MS_REF).map(([k, v]) => [k, String(v)])));
+      save(); return rerender(form);
+    }
+    if (t.dataset.imgclear) { d[t.dataset.imgclear] = null; save(); return rerender(form); }
+    if (t.dataset.gen === 'plan') return generatePlan(form);
     if (t.dataset.copy) { copyChecklist(form, byId[t.dataset.copy], true); return rerender(form); }
     if (t.dataset.c) { d[t.dataset.c] = !d[t.dataset.c]; save(); return rerender(form); }
     if (t.dataset.me) { d[t.dataset.me] = settings.agent; save(); return rerender(form); }
@@ -527,8 +703,18 @@ function bindForm(form) {
     if (el.dataset.clo) { const f = byId[el.dataset.clo]; d[f.id + '_otros'] = el.value; d[f.id] = checklistText(f, d); save(); updateBadge(form); }
     if (el.dataset.t) { d[el.dataset.t] = el.value; save(); updateBadge(form); }
     if (el.dataset.crew) { (d[el.dataset.crew] ||= {}).name = el.value; save(); updateBadge(form); }
+    if (el.dataset.li) { const vals = asArr(d[el.dataset.li]).slice(); vals[+el.dataset.i] = el.value; d[el.dataset.li] = vals; save(); updateBadge(form); }
+    if (el.dataset.ms) { (d.ms ||= {})[el.dataset.ms] = el.value; save(); updateBadge(form); }
   });
-  main.addEventListener('change', (e) => { if (e.target.type === 'date') rerender(form); });
+  main.addEventListener('change', async (e) => {
+    const el = e.target;
+    if (!el.dataset.img || !el.files?.[0]) return;
+    try {
+      d[el.dataset.img] = await fileToDataUrl(el.files[0]);
+      save(); rerender(form);
+    } catch (err) { toast('No se pudo leer la imagen: ' + err.message, true); }
+  });
+  main.addEventListener('change', (e) => { if (e.target.type === 'date' && e.target.dataset.v) rerender(form); });
 
   $('#export').onclick = () => {
     const m = missing(form);
@@ -587,9 +773,9 @@ function bindAirspace(form) {
     try {
       const z = await queryZones(c.lat, c.lon, radius);
       b.set('Generando imagen ENAIRE Drones…');
-      const enaireImg = await renderMap({ lat: c.lat, lon: c.lon, radius, kind: 'enaire', width: 1800, height: 1800 * (205.5 / 475.5) });
+      const enaireImg = await renderMap({ lat: c.lat, lon: c.lon, radius, kind: 'enaire', width: 1800, height: 1800 * (154.2 / 494.2) });
       b.set('Generando imagen satélite…');
-      const satImg = await renderMap({ lat: c.lat, lon: c.lon, radius, kind: 'sat', width: 1800, height: 1800 * (228.4 / 476.3) });
+      const satImg = await renderMap({ lat: c.lat, lon: c.lon, radius, kind: 'sat', width: 1800, height: 1800 * (174 / 494.2) });
       Object.assign(a, {
         lat: c.lat, lon: c.lon, radius, input: coordsInput.value, zones: z.zones, zonesAt: z.queriedAt,
         coordsText: formatCoords(c.lat, c.lon), enaireImg, satImg,
@@ -674,4 +860,4 @@ function pickOnMap(start, radius) {
 })();
 
 // Exposición para pruebas automatizadas
-window.__uas = { FORMS, missing: (f, op) => missing(f, op), buildFormPdf, mergePdfs, get current() { return current; }, set current(v) { current = v; }, putOp, newOp };
+window.__uas = { FORMS, missing: (f, op) => missing(f, op), warnings: (f, op) => warnings(f, op), buildFormPdf, mergePdfs, get current() { return current; }, set current(v) { current = v; }, putOp, newOp };

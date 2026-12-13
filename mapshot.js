@@ -199,3 +199,99 @@ export async function renderMap({ lat, lon, radius, kind, width, height }) {
   drawDecorations(ctx, w, h, groundRes, attr, label);
   return canvas.toDataURL('image/jpeg', 0.86);
 }
+
+/**
+ * Plano del modelo semántico (0.8): círculos concéntricos a escala sobre el mapa IGN.
+ * Geografía de vuelo (verde), volumen de contingencia (amarillo), margen por riesgo en
+ * tierra (rojo), área adyacente (línea negra), «H» del piloto y zonas excluidas tramadas.
+ * @param {{lat:number, lon:number, ms:{dist:number,scv:number,sgrb:number,ady:number}, hatch?:Array, width:number, height:number}} o
+ */
+export async function renderPlan({ lat, lon, ms, hatch = [], width, height }) {
+  const w = Math.round(width), h = Math.round(height);
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#e8e8e8';
+  ctx.fillRect(0, 0, w, h);
+  const r1 = ms.dist, r2 = r1 + ms.scv, r3 = r2 + ms.sgrb, r4 = r3 + ms.ady;
+  const c = toMerc(lat, lon);
+  const cosLat = Math.cos((lat * Math.PI) / 180);
+  const resProj = (2 * (r4 / cosLat)) / (0.93 * h);
+  const ext = { minx: c.x - (w / 2) * resProj, maxx: c.x + (w / 2) * resProj, miny: c.y - (h / 2) * resProj, maxy: c.y + (h / 2) * resProj };
+  await drawTiles(ctx, SOURCES.base, ext, w, h);
+  // aclarar el fondo para que destaquen los círculos
+  ctx.fillStyle = 'rgba(255,255,255,0.25)';
+  ctx.fillRect(0, 0, w, h);
+  const px = (m) => m / cosLat / resProj;
+  const cx = w / 2, cy = h / 2;
+  // Zonas excluidas (0.4.9): trama
+  if (hatch.length) {
+    const pat = document.createElement('canvas');
+    const s = Math.max(10, Math.round(w / 110));
+    pat.width = pat.height = s;
+    const pc = pat.getContext('2d');
+    pc.strokeStyle = 'rgba(120,0,90,0.85)'; pc.lineWidth = Math.max(1.5, s / 6);
+    pc.beginPath(); pc.moveTo(0, s); pc.lineTo(s, 0); pc.moveTo(-s / 2, s / 2); pc.lineTo(s / 2, -s / 2); pc.moveTo(s / 2, s * 1.5); pc.lineTo(s * 1.5, s / 2); pc.stroke();
+    ctx.save();
+    ctx.beginPath();
+    for (const poly of hatch) {
+      for (const ring of poly) {
+        ring.forEach(([lo, la], i) => {
+          const m = toMerc(la, lo);
+          const x = (m.x - ext.minx) / resProj, y = (ext.maxy - m.y) / resProj;
+          if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+        });
+        ctx.closePath();
+      }
+    }
+    ctx.fillStyle = ctx.createPattern(pat, 'repeat');
+    ctx.fill('evenodd');
+    ctx.lineWidth = Math.max(2, w / 700); ctx.strokeStyle = 'rgba(120,0,90,0.95)';
+    ctx.stroke();
+    ctx.restore();
+  }
+  const disc = (r, fill, stroke, lw) => {
+    ctx.beginPath(); ctx.arc(cx, cy, px(r), 0, Math.PI * 2);
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (stroke) { ctx.lineWidth = lw; ctx.strokeStyle = stroke; ctx.stroke(); }
+  };
+  const lw = Math.max(2, w / 600);
+  disc(r4, null, '#000', lw * 1.6);
+  disc(r3, 'rgba(225,30,30,0.45)', '#b00000', lw);
+  disc(r2, 'rgba(255,214,0,0.75)', '#a08000', lw);
+  disc(r1, 'rgba(40,170,60,0.8)', '#0b6b1f', lw);
+  // H
+  const hr = Math.max(9, w / 90);
+  ctx.beginPath(); ctx.arc(cx, cy, hr, 0, Math.PI * 2);
+  ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = lw; ctx.strokeStyle = '#000'; ctx.stroke();
+  ctx.fillStyle = '#000'; ctx.font = `bold ${hr * 1.3}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('H', cx, cy + hr * 0.05);
+  ctx.textAlign = 'left';
+  // Leyenda
+  const u = w / 1000;
+  const fmt = (m) => `${m.toLocaleString('es-ES')} m`;
+  const items = [
+    ['rgba(40,170,60,0.9)', `Geografía de vuelo: ${fmt(r1)}`],
+    ['rgba(255,214,0,0.9)', `Volumen de contingencia: +${fmt(ms.scv)}`],
+    ['rgba(225,30,30,0.7)', `Margen riesgo en tierra: +${fmt(ms.sgrb)}`],
+    [null, `Área adyacente: +${fmt(ms.ady)} (radio ${fmt(r4)})`],
+  ];
+  if (hatch.length) items.push(['hatch', 'Zonas excluidas (0.4.9)']);
+  items.push(['H', 'Piloto y despegue/aterrizaje']);
+  ctx.font = `${12 * u}px sans-serif`;
+  const lwid = Math.max(...items.map((i) => ctx.measureText(i[1]).width)) + 34 * u;
+  const lx = w - lwid - 10 * u, ly = 58 * u, lh = 17 * u;
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  ctx.fillRect(lx, ly, lwid, items.length * lh + 10 * u);
+  items.forEach(([col, txt], i) => {
+    const y = ly + 5 * u + i * lh;
+    if (col === 'H') { ctx.fillStyle = '#000'; ctx.font = `bold ${12 * u}px sans-serif`; ctx.fillText('H', lx + 9 * u, y + lh / 2); ctx.font = `${12 * u}px sans-serif`; }
+    else if (col === 'hatch') { ctx.strokeStyle = 'rgba(120,0,90,0.95)'; ctx.lineWidth = 1.5 * u; ctx.strokeRect(lx + 6 * u, y + 3 * u, 16 * u, lh - 6 * u); ctx.beginPath(); ctx.moveTo(lx + 6 * u, y + lh - 3 * u); ctx.lineTo(lx + 22 * u, y + 3 * u); ctx.stroke(); }
+    else if (col) { ctx.fillStyle = col; ctx.fillRect(lx + 6 * u, y + 3 * u, 16 * u, lh - 6 * u); }
+    else { ctx.strokeStyle = '#000'; ctx.lineWidth = 2 * u; ctx.beginPath(); ctx.moveTo(lx + 6 * u, y + lh / 2); ctx.lineTo(lx + 22 * u, y + lh / 2); ctx.stroke(); }
+    ctx.fillStyle = '#111'; ctx.textBaseline = 'middle';
+    ctx.fillText(txt, lx + 28 * u, y + lh / 2);
+  });
+  drawDecorations(ctx, w, h, resProj * cosLat, SOURCES.base.attr, 'Plano del modelo semántico (a escala)');
+  return canvas.toDataURL('image/jpeg', 0.88);
+}
