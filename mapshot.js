@@ -295,3 +295,116 @@ export async function renderPlan({ lat, lon, ms, hatch = [], width, height }) {
   drawDecorations(ctx, w, h, resProj * cosLat, SOURCES.base.attr, 'Plano del modelo semántico (a escala)');
   return canvas.toDataURL('image/jpeg', 0.88);
 }
+
+/** Color por densidad (hab/km²), con los umbrales de los ConOps SORA (50 y 250). */
+function popColor(p) {
+  if (!p) return null;
+  if (p < 50) return 'rgba(255,235,120,0.55)';
+  if (p < 250) return 'rgba(255,160,40,0.62)';
+  if (p < 1000) return 'rgba(230,50,30,0.66)';
+  return 'rgba(140,0,20,0.72)';
+}
+
+/**
+ * Captura del cálculo de población (0.9) a partir de la malla JRC-GEOSTAT 2018.
+ * mode 'max': zona de vuelo (radio r3) y celdas que la tocan; 'mean': área adyacente (corona r3–r4).
+ */
+export async function renderDensity({ res, ms, mode, width, height }) {
+  const w = Math.round(width), h = Math.round(height);
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#e8e8e8'; ctx.fillRect(0, 0, w, h);
+  const { lat, lon, r3, r4 } = res;
+  const u = w / 1000;
+  const T = u * 1.3; // texto legible al reducirse a la casilla del PDF
+  const PW = Math.round(w * 0.36); // panel de datos a la izquierda
+  const cx = PW + (w - PW) / 2, cy = h / 2;
+  const c = toMerc(lat, lon);
+  const cosLat = Math.cos((lat * Math.PI) / 180);
+  const R = mode === 'max' ? Math.max(r3 + 700, 1500) : r4 + 300;
+  const resProj = (2 * (R / cosLat)) / h;
+  const ext = { minx: c.x - cx * resProj, maxx: c.x + (w - cx) * resProj, miny: c.y - cy * resProj, maxy: c.y + cy * resProj };
+  await drawTiles(ctx, SOURCES.base, ext, w, h);
+  ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillRect(0, 0, w, h);
+  const P = (g) => { const m = toMerc(g.lat, g.lon); return [(m.x - ext.minx) / resProj, (ext.maxy - m.y) / resProj]; };
+  const cellPx = 1000 / cosLat / resProj;
+  const sel = res.cells.filter((cl) => (mode === 'max' ? cl.fFz > 0 : cl.fAdj > 0));
+  for (const cl of sel) {
+    const pts = cl.corners.map(P);
+    ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath();
+    const col = popColor(cl.pop);
+    if (col) { ctx.fillStyle = col; ctx.fill(); }
+    ctx.lineWidth = Math.max(1, u * 0.9); ctx.strokeStyle = 'rgba(60,60,60,0.8)'; ctx.stroke();
+  }
+  const ring = (r, stroke, lw, dash) => {
+    ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r / cosLat / resProj, 0, Math.PI * 2);
+    if (dash) ctx.setLineDash(dash.map((d) => d * u));
+    ctx.lineWidth = lw * u; ctx.strokeStyle = stroke; ctx.stroke(); ctx.restore();
+  };
+  if (mode === 'max') {
+    ring(ms.dist, '#0b6b1f', 3); ring(ms.dist + ms.scv, '#c9a000', 3); ring(r3, '#b00000', 3.5);
+  } else {
+    ring(r3, '#b00000', 3); ring(r3 + 1000, '#333', 2, [8, 6]); ring(r4, '#000', 4);
+  }
+  // valores de cada celda (los poblados siempre; los vacíos si caben)
+  const fs = Math.min(12 * T, cellPx * 0.34);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const cl of sel) {
+    const pts = cl.corners.map(P);
+    const x = pts.reduce((s, p) => s + p[0], 0) / 4, y = pts.reduce((s, p) => s + p[1], 0) / 4;
+    if (x < PW || x > w || y < 0 || y > h) continue;
+    const big = cl.pop > 0;
+    const f = big ? Math.max(fs, 9 * T) : fs;
+    if (f < 7) continue;
+    const t = cl.pop.toLocaleString('es-ES');
+    ctx.font = `bold ${f}px sans-serif`;
+    ctx.lineWidth = f / 4; ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.strokeText(t, x, y);
+    ctx.fillStyle = big ? '#000' : '#555'; ctx.fillText(t, x, y);
+  }
+  ctx.textAlign = 'left';
+  // H
+  const hr = Math.max(8, 11 * u);
+  ctx.beginPath(); ctx.arc(cx, cy, hr, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 2 * u; ctx.strokeStyle = '#000'; ctx.stroke();
+  ctx.fillStyle = '#000'; ctx.font = `bold ${hr * 1.25}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('H', cx, cy + hr * 0.05); ctx.textAlign = 'left';
+  // Panel de datos
+  ctx.fillStyle = 'rgba(255,255,255,0.96)'; ctx.fillRect(0, 0, PW, h);
+  ctx.fillStyle = '#888'; ctx.fillRect(PW - u, 0, u, h);
+  const n1 = (v) => v.toLocaleString('es-ES', { maximumFractionDigits: 1 });
+  const lines = mode === 'max'
+    ? [['b', 'Densidad máxima en la zona de vuelo'], ['v', `${n1(res.maxFz)} hab/km²`],
+      ['t', `Zona de vuelo: geografía + contingencia + margen por riesgo en tierra (radio ${n1(r3)} m). ${sel.length} celdas de 1 km² la tocan; se toma la de mayor población.`]]
+    : [['b', 'Densidad media en el área adyacente'], ['v', `${n1(res.meanAdj)} hab/km²`],
+      ['t', `Corona de ${n1(r3)} a ${n1(r4)} m (${n1(res.adjAreaKm2)} km²), media ponderada por superficie. Primer km: ${n1(res.firstKm)} personas. Celdas > 250 hab/km²: ${res.over250}${res.over250 ? ` (máx. ${n1(res.maxAdj)})` : ''}.`]];
+  const pad = 12 * u, maxW = PW - 2 * pad;
+  let y = pad;
+  ctx.textBaseline = 'top';
+  for (const [k, txt] of lines) {
+    const size = k === 'v' ? 22 * T : k === 'b' ? 12.5 * T : 10.5 * T;
+    ctx.font = `${k === 't' ? '' : 'bold '}${size}px sans-serif`;
+    ctx.fillStyle = k === 'v' ? '#b00000' : '#111';
+    const words = txt.split(' '); let ln = '';
+    for (const wd of words) {
+      const tt = ln ? ln + ' ' + wd : wd;
+      if (ctx.measureText(tt).width > maxW && ln) { ctx.fillText(ln, pad, y); y += size * 1.2; ln = wd; } else ln = tt;
+    }
+    ctx.fillText(ln, pad, y); y += size * 1.2 + 3 * u;
+  }
+  // Leyenda
+  const leg = [['rgba(255,235,120,0.9)', '< 50'], ['rgba(255,160,40,0.9)', '50–249'], ['rgba(230,50,30,0.9)', '250–999'], ['rgba(140,0,20,0.9)', '≥ 1.000']];
+  const circ = mode === 'max'
+    ? [['#0b6b1f', 'Geografía'], ['#c9a000', 'Contingencia'], ['#b00000', 'Riesgo tierra']]
+    : [['#b00000', 'Zona de vuelo'], ['#333', 'Primer km'], ['#000', 'Área adyacente']];
+  ctx.font = `${10 * T}px sans-serif`; ctx.textBaseline = 'middle';
+  const lh = 13 * T, colW = maxW / 2;
+  y += 2 * u;
+  leg.forEach(([col, t], i) => { const yy = y + i * lh; ctx.fillStyle = col; ctx.fillRect(pad, yy, 12 * T, lh - 3 * u); ctx.fillStyle = '#111'; ctx.fillText(t + ' hab/km²', pad + 16 * T, yy + lh / 2 - 1.5 * u); });
+  circ.forEach(([col, t], i) => { const yy = y + i * lh + lh / 2 - 1.5 * u; ctx.strokeStyle = col; ctx.lineWidth = 3 * u; ctx.beginPath(); ctx.moveTo(pad + colW, yy); ctx.lineTo(pad + colW + 12 * T, yy); ctx.stroke(); ctx.fillStyle = '#111'; ctx.fillText(t, pad + colW + 16 * T, yy); });
+  ctx.font = `${9 * T}px sans-serif`; ctx.fillStyle = '#444'; ctx.textBaseline = 'bottom';
+  ctx.fillText('JRC-GEOSTAT 2018 (Eurostat) · malla 1 km²', pad, h - pad);
+  // escala y norte sobre el mapa
+  ctx.save(); ctx.translate(PW, 0);
+  drawDecorations(ctx, w - PW, h, resProj * cosLat, `Población © JRC-GEOSTAT 2018 · ${SOURCES.base.attr}`, null);
+  ctx.restore();
+  return canvas.toDataURL('image/jpeg', 0.88);
+}

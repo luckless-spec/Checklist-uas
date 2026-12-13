@@ -3,7 +3,8 @@ import { listOps, getOp, putOp, delOp, getKV, setKV } from './db.js';
 import { openSignaturePad } from './signature.js';
 import { parseCoords, formatCoords, formatEnaire, toMerc, fromMerc } from './geo.js';
 import { queryZones, classify, zoneTitle, zoneGeometries, ENAIRE_EXPORT, ENAIRE_ENP, exportUrl } from './enaire.js';
-import { renderMap, renderPlan } from './mapshot.js';
+import { renderMap, renderPlan, renderDensity } from './mapshot.js';
+import { analyzePopulation } from './popgrid.js';
 import { buildFormPdf, mergePdfs } from './pdfexport.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -132,10 +133,12 @@ export function missing(form, op = current) {
         if (empty(c.sig)) out.push({ id: f.id, label: `${f.code} Firma` });
         break;
       }
+      case 'satmap':
+        if (!d.airspace?.satImg) out.push({ id: f.id, label: '0.5 Zona de vuelo (mapa)' });
+        break;
       case 'airspace': {
         const a = d.airspace || {};
         if (!a.enaireImg) out.push({ id: f.id, label: '0.3 Imagen ENAIRE Drones' });
-        if (!a.satImg) out.push({ id: f.id, label: '0.5 Zona de vuelo (mapa)' });
         if (!a.zones) out.push({ id: f.id, label: 'Evaluación de zonas UAS (ENAIRE)' });
         break;
       }
@@ -481,7 +484,8 @@ function fieldHtml(form, f) {
     }
     case 'image': {
       const v = d[f.id];
-      const gen = f.generator === 'plan' ? '<button type="button" class="btn primary" data-gen="plan">Generar plano automáticamente</button>' : '';
+      const gen = f.generator === 'plan' ? '<button type="button" class="btn primary" data-gen="plan">Generar plano automáticamente</button>'
+        : f.generator === 'pop' ? '<button type="button" class="btn primary" data-gen="pop">Calcular y generar (JRC-GEOSTAT 2018)</button>' : '';
       return `<div class="item image" data-id="${f.id}"><span class="tl">${tagBadge(f.tag)}${esc(f.label)}</span>${hintHtml(f)}
         <div class="as-img">${v ? `<img src="${v}" alt="">` : '<div class="ph">Sin imagen</div>'}</div>
         <div class="row-btns">${gen}<label class="btn ghost file-btn">📷 Subir imagen<input type="file" accept="image/*" data-img="${f.id}" hidden></label>
@@ -511,6 +515,26 @@ function fieldHtml(form, f) {
       </div>`;
     }
     case 'airspace': return airspaceHtml(form, f);
+    case 'satmap': {
+      const a = current.forms.f01.airspace || {};
+      return `<div class="item image" data-id="${f.id}"><span class="tl">${esc(f.label)}</span>
+        <small class="hint">Se genera con las coordenadas y el radio del apartado 0.3${a.lat != null ? ` (${esc(formatEnaire(a.lat, a.lon))}, radio ${a.radius} m)` : ''}.</small>
+        <div class="as-img">${a.satImg ? `<img src="${a.satImg}" alt="Mapa de la zona de vuelo">` : '<div class="ph">Sin mapa</div>'}</div>
+        <div class="row-btns"><button type="button" class="btn primary" data-gen="sat">${a.satImg ? 'Volver a generar el mapa' : 'Generar mapa de la zona de vuelo'}</button></div></div>`;
+    }
+    case 'popcalc': {
+      const p = current.forms.f01.pop;
+      const n1 = (v) => fmtEs(v, 1);
+      return `<div class="item popcalc" data-id="${f.id}">
+        <p class="small">La aplicación calcula las densidades con la malla oficial de población <b>JRC-GEOSTAT 2018</b> (Eurostat, celdas de 1 km²), incluida en la app y válida sin conexión para Extremadura y su entorno (≈15 km). Usa las coordenadas de 0.3 y las distancias del modelo semántico (0.7): zona de vuelo = geografía + contingencia + margen por riesgo en tierra; área adyacente = corona exterior con la anchura indicada en 0.7. Rellena las dos densidades, la fuente y las dos capturas; el mapa base requiere conexión.</p>
+        <button type="button" class="btn primary" data-gen="pop">Calcular densidades y generar capturas</button>
+        ${p ? `<table class="ms pop"><tbody>
+          <tr><td>Densidad máxima en la zona de vuelo (radio ${n1(p.r3)} m)</td><td><b>${n1(p.maxFz)}</b> hab/km²</td></tr>
+          <tr><td>Densidad media en el área adyacente (${n1(p.r3)}–${n1(p.r4)} m)</td><td><b>${n1(p.meanAdj)}</b> hab/km²</td></tr>
+          <tr><td>Personas en el primer kilómetro del área adyacente</td><td>${n1(p.firstKm)}</td></tr>
+          <tr><td>Celdas del área adyacente con más de 250 hab/km²</td><td>${p.over250} (máx. ${n1(p.maxAdj)})</td></tr>
+        </tbody></table><small class="hint">Calculado el ${new Date(p.at).toLocaleString('es-ES')}. Revise las capturas: los núcleos de población y eventos programados deben comprobarse igualmente.</small>` : ''}</div>`;
+    }
   }
   return '';
 }
@@ -532,7 +556,6 @@ function airspaceHtml(form, f) {
     </div>
     <div class="as-img">${a.enaireImg ? `<img src="${a.enaireImg}" alt="Imagen ENAIRE Drones">` : '<div class="ph">Sin imagen</div>'}<small>(Imagen ENAIRE Drones. En planes de zona extensa, la imagen debe abarcar todo el ámbito del plan: aumente el radio)</small></div>
     ${a.zones ? zonesHtml(a) : ''}
-    <div class="as-img">${a.satImg ? `<img src="${a.satImg}" alt="Mapa satélite">` : '<div class="ph">Sin imagen</div>'}<small>(0.5 Mapa de la zona de operaciones · satélite, zona de vuelo al 50 %)</small></div>
   </div>`;
 }
 function zonesHtml(a) {
@@ -609,6 +632,58 @@ async function generatePlan(form) {
     rerender(form);
   } catch (e) { b.close(); console.error(e); toast('No se pudo generar el plano: ' + e.message, true); }
 }
+function fmtEs(v, dec = 0) {
+  const k = 10 ** dec, r = Math.round(v * k) / k;
+  const [i, f] = Math.abs(r).toFixed(dec).split('.');
+  const s = i.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return (r < 0 ? '-' : '') + s + (f && +f ? ',' + f.replace(/0+$/, '') : '');
+}
+async function generateSat(form) {
+  const a = current.forms.f01.airspace || {};
+  if (a.lat == null) return toast('Primero indique las coordenadas y pulse «Generar capturas» en 0.3', true);
+  if (!navigator.onLine) return toast('Se necesita conexión para descargar la ortofoto', true);
+  const b = busy('Generando mapa de la zona de vuelo…');
+  try {
+    a.satImg = await renderMap({ lat: a.lat, lon: a.lon, radius: a.radius, kind: 'sat', width: 1800, height: 1800 * (174 / 494.2) });
+    save(); b.close(); rerender(form);
+  } catch (e) { b.close(); console.error(e); toast('No se pudo generar el mapa: ' + e.message, true); }
+}
+async function generatePop(form) {
+  const d = current.forms.f01, a = d.airspace || {};
+  if (a.lat == null) return toast('Primero genere el apartado 0.3 (coordenadas del despegue)', true);
+  const m = d.ms || {};
+  const ms = { dist: num(m.dist), scv: num(m.scv), sgrb: num(m.sgrb), ady: num(m.ady) };
+  if (!Object.values(ms).every((x) => Number.isFinite(x) && x >= 0) || !(ms.dist > 0)) return toast('Complete antes el modelo semántico (0.7)', true);
+  const r3 = ms.dist + ms.scv + ms.sgrb, r4 = r3 + ms.ady;
+  const b = busy('Calculando densidad de población (JRC-GEOSTAT 2018)…');
+  try {
+    const res = await analyzePopulation(a.lat, a.lon, r3, r4);
+    const { cells, ...summary } = res;
+    d.pop = summary;
+    d.densMax = fmtEs(res.maxFz, 0);
+    d.densMed = fmtEs(res.meanAdj, 1);
+    d.fuentePob = 'JRC-GEOSTAT 2018 (Eurostat)';
+    if (SORA.includes(current.common.conops)) {
+      const ok = res.maxFz < 50 && res.meanAdj <= 50 && res.firstKm <= 50 && res.over250 === 0;
+      d.riesgoTierra = ok ? 'Sí' : 'No (no se puede volar)';
+    }
+    save();
+    if (navigator.onLine) {
+      const fr = (id) => form.fields.find((x) => x.id === id).rect;
+      const [w1, h1] = fr('capMax').slice(2), [w2, h2] = fr('capMed').slice(2);
+      b.set('Generando captura de la densidad máxima…');
+      d.capMax = await renderDensity({ res, ms, mode: 'max', width: 1800, height: 1800 * (h1 / w1) });
+      b.set('Generando captura de la densidad media…');
+      d.capMed = await renderDensity({ res, ms, mode: 'mean', width: 1800, height: 1800 * (h2 / w2) });
+      save(); b.close();
+      toast('Densidades calculadas y capturas generadas');
+    } else {
+      b.close();
+      toast('Densidades calculadas. Sin conexión no se pueden generar las capturas: repita con cobertura', true);
+    }
+    rerender(form);
+  } catch (e) { b.close(); console.error(e); toast('No se pudo calcular la población: ' + e.message, true); }
+}
 function nextFormLabel(form) {
   const i = FORMS.indexOf(form);
   return i < FORMS.length - 1 ? `Siguiente: ${FORMS[i + 1].file.slice(0, 2)} ›` : 'Volver a la operación';
@@ -679,6 +754,8 @@ function bindForm(form) {
     }
     if (t.dataset.imgclear) { d[t.dataset.imgclear] = null; save(); return rerender(form); }
     if (t.dataset.gen === 'plan') return generatePlan(form);
+    if (t.dataset.gen === 'sat') return generateSat(form);
+    if (t.dataset.gen === 'pop') return generatePop(form);
     if (t.dataset.copy) { copyChecklist(form, byId[t.dataset.copy], true); return rerender(form); }
     if (t.dataset.c) { d[t.dataset.c] = !d[t.dataset.c]; save(); return rerender(form); }
     if (t.dataset.me) { d[t.dataset.me] = settings.agent; save(); return rerender(form); }

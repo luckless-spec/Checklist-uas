@@ -259,3 +259,11 @@ table.ms input { padding: 6px; text-align: center; }
 .conops-grid.g4 { grid-template-columns: repeat(2, 1fr); }
 @media (min-width: 560px) { .conops-grid.g4 { grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(2, auto); grid-auto-flow: column; } }
 @media (max-width: 480px) { .item .code { width: 54px; padding: 6px 2px 6px 4px; font-size: 11px; } .item.sub .code { padding-left: 6px; } }
+
+/* 0.9 Cálculo automático de población */
+.item.popcalc { display: block; }
+.item.popcalc > p { margin: 0 0 10px; line-height: 1.4; }
+.item.popcalc > .btn { width: 100%; }
+.item.popcalc table.pop { width: 100%; margin-top: 10px; }
+.item.popcalc table.pop td:last-child { text-align: right; white-space: nowrap; }
+.item.popcalc .hint { display: block; margin-top: 6px; }

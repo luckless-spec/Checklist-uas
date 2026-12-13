@@ -152,7 +152,7 @@ export async function buildFormPdf(form, op) {
       case 'radio': {
         const sel = field.multi ? (Array.isArray(v) ? v : v ? [v] : []) : [v];
         field.options.forEach((opt, i) => { if (sel.includes(opt)) { const [x0, top] = field.pos[i]; w.dot(field.page, x0, top, field.d); } });
-        const tv = field.text && data[field.text.id];
+        const tv = field.text && (typeof field.text.requiredIf !== 'string' || v === field.text.requiredIf) && data[field.text.id];
         if (tv) w.text(field.page, field.text.rect, field.text.date ? fmtDate(tv) : tv, { max: 8, min: 3.5, align: field.text.date ? 'center' : 'left' });
         if (field.obs && data[field.obs.id]) w.text(field.page, field.obs.rect, data[field.obs.id], { max: 8, min: 3.5 });
         break;

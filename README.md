@@ -23,3 +23,4 @@ Si cambian las plantillas PDF, regenerar las posiciones con `python3 tools/gen_p
 ## Fuentes de datos
 - Zonas geográficas UAS: ENAIRE (servAIS, mismo servicio que drones.enaire.es). Información orientativa: compruebe siempre drones.enaire.es y los NOTAM.
 - Cartografía: IGN Base y PNOA © Instituto Geográfico Nacional.
+- Población (apartado 0.9): malla JRC-GEOSTAT 2018 de Eurostat/GISCO (celdas de 1 km², EPSG:3035), © Comisión Europea – JRC / Eurostat. `data/pop2018.bin` es un recorte de Extremadura y unos 15 km alrededor (Uint16 LE, 377 × 412 celdas, origen x0 = 2 745 000, y superior = 2 147 000, fila 0 al norte). Se incluye en la app y funciona sin conexión. La densidad máxima es la de la celda más poblada que toca la zona de vuelo (geografía + contingencia + margen por riesgo en tierra); la media del área adyacente se pondera por la superficie de cada celda dentro de la corona.
