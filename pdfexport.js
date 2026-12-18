@@ -1,7 +1,7 @@
 // Exportación: se escribe sobre el PDF original de cada formato, de modo que el
 // documento resultante es idéntico al oficial con las respuestas marcadas.
 import { zoneTitle } from './enaire.js';
-import { applies, autoNA, msRefOf } from './schema.js';
+import { applies, autoNA, msRefsOf } from './schema.js';
 
 const { PDFDocument, PDFName, StandardFonts, rgb } = window.PDFLib;
 
@@ -181,8 +181,9 @@ export async function buildFormPdf(form, op) {
         break;
       case 'semantic': {
         const m = data[field.id] || {};
-        const ref = msRefOf(m);
-        if (ref) { w.cross(field.page, field.refCheck[ref][0], field.refCheck[ref][1]); break; } // «no se rellenan los valores de esta operación»
+        const refs = msRefsOf(m);
+        for (const r of refs) w.cross(field.page, field.refCheck[r][0], field.refCheck[r][1]);
+        if (refs.length) break; // «si se marca, no se rellenan los valores de esta operación ni la velocidad»
         for (const k of Object.keys(field.rects)) {
           if (m[k] !== undefined && String(m[k]).trim() !== '') w.text(field.page, field.rects[k], fmtNum(m[k]), { max: 8, min: 4, align: 'center' });
         }

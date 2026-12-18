@@ -45,8 +45,21 @@ export const MS_REFS = {
   C6: { dist: 2000, hfg: 120, scv: 105, hcv: 145, sgrb: 200, ady: 5000, vel: 15 },
 };
 export const MS_REF = MS_REFS.C5;
-/** Referencia marcada en 0.7 ('C5', 'C6' o ''); las operaciones antiguas guardaban true (= C5). */
-export const msRefOf = (m) => (m?.ref === true ? 'C5' : MS_REFS[m?.ref] ? m.ref : '');
+/**
+ * Referencias marcadas en 0.7 (se pueden marcar las dos si vuelan drones C5 y el Matrice 4TD).
+ * Admite lo guardado por versiones anteriores: true (= C5) o 'C5'/'C6'.
+ */
+export function msRefsOf(m) {
+  const r = m?.ref;
+  const arr = r === true ? ['C5'] : Array.isArray(r) ? r : r ? [r] : [];
+  return ['C5', 'C6'].filter((k) => arr.includes(k));
+}
+/** Valores que usa la app (plano 0.8 y población 0.9) con varias referencias: la envolvente (el mayor de cada valor). */
+export function msEnvelope(refs) {
+  const out = {};
+  for (const k of Object.keys(MS_REFS.C5)) out[k] = Math.max(...refs.map((r) => MS_REFS[r][k]));
+  return out;
+}
 
 /** ¿Hay que rellenar este apartado en esta operación? (STS: solo categoría específica; FTS: solo vuelos con paracaídas y FTS) */
 export function applies(f, op) {

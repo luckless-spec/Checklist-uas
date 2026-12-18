@@ -1,4 +1,4 @@
-import { FORMS, FORM_BY_ID, applies, autoNA, ESPECIFICA, SORA, MS_REFS, msRefOf, CON_FTS, BVLOS_OPT } from './schema.js';
+import { FORMS, FORM_BY_ID, applies, autoNA, ESPECIFICA, SORA, MS_REFS, msRefsOf, msEnvelope, CON_FTS, BVLOS_OPT } from './schema.js';
 import { listOps, getOp, putOp, delOp, getKV, setKV } from './db.js';
 import { openSignaturePad } from './signature.js';
 import { parseCoords, formatCoords, formatEnaire, toMerc, fromMerc } from './geo.js';
@@ -111,7 +111,7 @@ export function missing(form, op = current) {
       }
       case 'semantic': {
         const m = d[f.id] || {};
-        if (msRefOf(m)) break; // con una referencia marcada no se rellenan los valores de la operación
+        if (msRefsOf(m).length) break; // con una referencia marcada no se rellenan los valores de la operación
         for (const [k, l] of [...MS_KEYS, ['vel', 'Velocidad operacional máx.']]) {
           if (!Number.isFinite(num(m[k]))) out.push({ id: f.id, label: `0.7 ${l}` });
         }
@@ -159,9 +159,9 @@ export function warnings(form, op = current) {
     if (bvlos && sora && c.fts === 'No') w.push('En los ConOps SORA, el vuelo BVLOS exige FTS (paracaídas y FTS, o Matrice 4TD con FTS de clase C6).');
     if (d.riesgoTierra === 'No (no se puede volar)' && applies({ tag: 'STS' }, op)) w.push('0.9: los valores de población no cumplen los límites → NO SE PUEDE VOLAR.');
     if (d.arcd === 'Sí (no se puede volar)' && applies({ tag: 'STS' }, op)) w.push('0.10: existe ARC-d en el área adyacente → NO SE PUEDE VOLAR.');
-    const m = d.ms || {}, ref = msRefOf(m);
+    const m = d.ms || {}, refs = msRefsOf(m);
     const uas = asArr(d.uas), solo4td = uas.length > 0 && uas.every((u) => u === 'Matrice 4TD');
-    if (sora && applies({ tag: 'STS' }, op) && !ref) {
+    if (sora && applies({ tag: 'STS' }, op) && !refs.length) {
       const R = solo4td ? MS_REFS.C6 : MS_REFS.C5, cls = solo4td ? 'C6' : 'C5';
       const bad = [];
       if (num(m.dist) > R.dist) bad.push(`la distancia máxima supera ${fmtEs(R.dist)} m`);
@@ -173,8 +173,11 @@ export function warnings(form, op = current) {
       if (num(m.vel) > R.vel) bad.push(`la velocidad supera ${R.vel} m/s`);
       if (bad.length) w.push(`0.7 (SORA, referencia drones ${cls}): ` + bad.join('; ') + '.');
     }
-    if (ref === 'C6' && applies({ tag: 'STS' }, op) && uas.length && !solo4td) w.push('0.7: los valores de referencia de drones C6 solo se aplican al Matrice 4TD (en «UAS previsto» hay otros modelos).');
-    if (sora && uas.includes('Matrice 4TD') && bvlos && applies({ tag: 'STS' }, op) && ref !== 'C6' && num(m.vel) > 15) w.push('0.7: el Matrice 4TD en SORA vuela en modo N (velocidad máxima 15 m/s).');
+    if (applies({ tag: 'STS' }, op) && uas.length) {
+      if (refs.includes('C6') && !uas.includes('Matrice 4TD')) w.push('0.7: está marcada la referencia de drones C6, pero el Matrice 4TD no figura en «UAS previsto».');
+      if (refs.length === 1 && refs[0] === 'C6' && !solo4td) w.push('0.7: la referencia C6 solo vale para el Matrice 4TD; si vuelan también otros drones, marque además la referencia C5.');
+    }
+    if (sora && uas.includes('Matrice 4TD') && bvlos && applies({ tag: 'STS' }, op) && !refs.length && num(m.vel) > 15) w.push('0.7: el Matrice 4TD en SORA vuela en modo N (velocidad máxima 15 m/s).');
   }
   if ((form.id === 'f03' || form.id === 'f04') && c.fts === 'Sí') {
     const sin = asArr(c.aeronave).filter((s) => !CON_FTS.includes(s));
@@ -239,7 +242,7 @@ function migrate(op) {
   if (!op) return op;
   const d = op.forms?.f01;
   if (d && String(d.tipoVuelo || '').startsWith('BVLOS') && d.tipoVuelo !== BVLOS_OPT) d.tipoVuelo = BVLOS_OPT;
-  if (d?.ms?.ref === true) d.ms.ref = 'C5';
+  if (d?.ms && d.ms.ref !== undefined && !Array.isArray(d.ms.ref)) d.ms.ref = msRefsOf(d.ms);
   return op;
 }
 async function route() {
@@ -495,14 +498,14 @@ function fieldHtml(form, f) {
         ${names.length ? `<div class="zchips"><small>Añadir zona encontrada:</small>${names.map((n) => `<button type="button" class="chip" data-lz="${f.id}" data-o="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}</div>`;
     }
     case 'semantic': {
-      const m = d[f.id] || {}, ref = msRefOf(m);
-      const cell = (k) => ref ? `<span class="ms-ref">${fmtEs(MS_REFS[ref][k])}</span>` : `<input data-ms="${k}" value="${esc(m[k] ?? '')}" inputmode="decimal">`;
-      const refBtn = (r, txt) => `<button type="button" class="cb${ref === r ? ' on' : ''}" data-msref="${r}"><i></i><span>${txt}</span></button>`;
+      const m = d[f.id] || {}, refs = msRefsOf(m), env = refs.length ? msEnvelope(refs) : null;
+      const cell = (k) => env ? `<span class="ms-ref">${fmtEs(env[k])}</span>` : `<input data-ms="${k}" value="${esc(m[k] ?? '')}" inputmode="decimal">`;
+      const refBtn = (r, txt) => `<button type="button" class="cb${refs.includes(r) ? ' on' : ''}" data-msref="${r}"><i></i><span>${txt}</span></button>`;
       return `<div class="item semantic" data-id="${f.id}">
         ${refBtn('C5', '<b>Se aplican los valores de referencia SORA LCI / Furtivismo para drones C5.</b> Velocidad operacional máxima: 23 m/s.')}
         ${refBtn('C6', '<b>Se aplican los valores de referencia para drones C6 (Matrice 4TD).</b> Velocidad operacional máxima: 15 m/s (modo N).')}
-        <small class="hint">Si marca una referencia, en el PDF no se rellenan los valores de esta operación ni la velocidad (la app los usa para el plano 0.8 y el cálculo de población 0.9).</small>
-        <table class="ms"><thead><tr><th>Distancias en metros</th><th>Ref. C5</th><th>Ref. C6</th><th>${ref ? `Se usa (ref. ${ref})` : 'Esta operación'}</th></tr></thead><tbody>
+        <small class="hint">Puede marcar las dos si en la operación vuelan drones C5 y el Matrice 4TD. Con alguna referencia marcada, en el PDF no se rellenan los valores de esta operación ni la velocidad. Con las dos, el plano 0.8 y el cálculo de población 0.9 usan la envolvente (geografía de 2.000 m).</small>
+        <table class="ms"><thead><tr><th>Distancias en metros</th><th>Ref. C5</th><th>Ref. C6</th><th>${refs.length ? `Se usa (${refs.join(' + ')})` : 'Esta operación'}</th></tr></thead><tbody>
         ${MS_KEYS.map(([k, l, g]) => `<tr><td><small>${esc(g)}</small><br>${esc(l)}</td><td>${fmtEs(MS_REFS.C5[k])}</td><td>${fmtEs(MS_REFS.C6[k])}</td><td>${cell(k)}</td></tr>`).join('')}
         <tr><td>Velocidad operacional máx. (m/s)<br><small>23 m/s como máximo</small></td><td>23</td><td>15</td><td>${cell('vel')}</td></tr></tbody></table>
         <small class="hint">Rellene los valores de esta operación solo si difieren de los de referencia. La geografía de vuelo no puede superar la de referencia; el volumen de contingencia, el margen por riesgo en tierra y el área adyacente no pueden ser menores. La velocidad solo puede ser inferior a 23 m/s si no se usan los valores de referencia. En STS-01/STS-02 se aplican los valores del escenario estándar. Matrice 4TD en SORA: modo N (15 m/s).</small></div>`;
@@ -773,14 +776,13 @@ function bindForm(form) {
     }
     if (t.dataset.msref) {
       const m = (d.ms ||= {});
-      const r = t.dataset.msref;
-      if (msRefOf(m) === r) {
-        // Al desmarcar se dejan las casillas vacías para escribir los valores propios
-        m.ref = '';
-        for (const k of Object.keys(MS_REFS.C5)) m[k] = '';
+      const r = t.dataset.msref, cur = msRefsOf(m);
+      m.ref = cur.includes(r) ? cur.filter((x) => x !== r) : [...cur, r];
+      if (m.ref.length) {
+        Object.assign(m, Object.fromEntries(Object.entries(msEnvelope(m.ref)).map(([k, v]) => [k, String(v)])));
       } else {
-        m.ref = r;
-        Object.assign(m, Object.fromEntries(Object.entries(MS_REFS[r]).map(([k, v]) => [k, String(v)])));
+        // Sin referencias se dejan las casillas vacías para escribir los valores propios
+        for (const k of Object.keys(MS_REFS.C5)) m[k] = '';
       }
       save(); return rerender(form);
     }

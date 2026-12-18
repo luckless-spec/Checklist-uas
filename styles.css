@@ -277,3 +277,6 @@ table.ms input { padding: 6px; text-align: center; }
   .cols span .sm { display: inline; }
   .cols span { font-size: 10px; letter-spacing: -0.2px; white-space: nowrap; }
 }
+
+/* iOS pinta los botones en azul si no se indica el color */
+button { color: inherit; }
