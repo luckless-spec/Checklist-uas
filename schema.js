@@ -1,4 +1,4 @@
-// Definición de los 5 formatos (Edición 3). Las coordenadas son en puntos PDF medidos
+// Definición de los 5 formatos (Edición 4). Las coordenadas son en puntos PDF medidos
 // desde la esquina superior izquierda de cada página (top), y se convierten al exportar.
 // Las posiciones salen de los campos de formulario de las plantillas (positions.js).
 import { POS } from './positions.js';
@@ -33,17 +33,36 @@ export const MAVIC = [
   '1581F5FJC246300E7F6K', '1581F5FJC246300ETPCL', '1581F5FJC246300E7F4Y',
   '1581F5FJC246300ED243', '1581F5FJC246100E60ZT', '1581F5FJC246200E47E6',
 ];
-// Fondo naranja y número en negrita en el formato: UAS con paracaídas y FTS
-export const CON_FTS = ['1581F6GKB2439004003H', '1581F6GKB243E004003D', '1581F5FJC246300E7F4Y', '1581F5FJC246100E60ZT', '1581F5FJC246200E47E6'];
+export const M4TD = ['1581F8HGX265U00A1VNL', '1581F8HGX267E00A23EZ'];
+// Con paracaídas y FTS Dronavia Kronos (Mavic 3 y Matrice 350)
+export const CON_PARACAIDAS = ['1581F6GKB2439004003H', '1581F6GKB243E004003D', '1581F5FJC246300E7F4Y', '1581F5FJC246100E60ZT', '1581F5FJC246200E47E6'];
+// Fondo naranja y número en negrita en el formato: UAS habilitado para BVLOS en SORA (paracaídas y FTS, o Matrice 4TD con FTS de clase C6)
+export const CON_FTS = [...CON_PARACAIDAS, ...M4TD];
 
-// Valores de referencia SORA LCI / Furtivismo (0.7)
-export const MS_REF = { dist: 1000, hfg: 120, scv: 105, hcv: 145, sgrb: 200, ady: 5000, vel: 23 };
+// Valores de referencia SORA LCI / Furtivismo (0.7): drones C5 y drones C6 (Matrice 4TD, modo N)
+export const MS_REFS = {
+  C5: { dist: 1000, hfg: 120, scv: 105, hcv: 145, sgrb: 200, ady: 5000, vel: 23 },
+  C6: { dist: 2000, hfg: 120, scv: 105, hcv: 145, sgrb: 200, ady: 5000, vel: 15 },
+};
+export const MS_REF = MS_REFS.C5;
+/** Referencia marcada en 0.7 ('C5', 'C6' o ''); las operaciones antiguas guardaban true (= C5). */
+export const msRefOf = (m) => (m?.ref === true ? 'C5' : MS_REFS[m?.ref] ? m.ref : '');
 
 /** ¿Hay que rellenar este apartado en esta operación? (STS: solo categoría específica; FTS: solo vuelos con paracaídas y FTS) */
 export function applies(f, op) {
   if (f.tag === 'STS') return !op.common.conops || ESPECIFICA.includes(op.common.conops);
   if (f.tag === 'FTS') return op.common.fts !== 'No';
   return true;
+}
+/**
+ * Bloques del FTS que dependen del modelo (formato 03, 13.1–13.2 paracaídas y 13.3–13.4 Matrice 4TD):
+ * si ninguna aeronave marcada es de ese modelo, la fila se imprime como N/A sin preguntar.
+ */
+export function autoNA(f, op) {
+  if (!f.model || !applies(f, op)) return false;
+  const sel = Array.isArray(op.common.aeronave) ? op.common.aeronave : [];
+  if (!sel.length) return false;
+  return !sel.some((s) => (f.model === '4td' ? M4TD : CON_PARACAIDAS).includes(s));
 }
 
 // ---- ayudantes ---------------------------------------------------------
@@ -93,7 +112,7 @@ function headerFields(form) {
     { type: 'date', id: 'fecha', bind: 'fecha', label: 'Fecha', page: 0, rect: rectOf(form, 'Campo de fecha 1'), fontSize: 6.5 },
     { type: 'radio', id: 'tipoOp', bind: 'tipoOp', label: 'Tipo de operación', options: ['EASA', 'NO EASA'], layout: 'inline', page: 0, d: 8.1,
       pos: [ptOf(form, 'Easa', '1'), ptOf(form, 'Easa', '2')] },
-    { type: 'radio', id: 'fts', bind: 'fts', label: 'Vuelo con paracaídas y FTS', options: ['Sí', 'No'], layout: 'inline', page: 0, d: 8.1,
+    { type: 'radio', id: 'fts', bind: 'fts', label: 'Vuelo con FTS (con o sin paracaídas)', options: ['Sí', 'No'], layout: 'inline', page: 0, d: 8.1,
       pos: [ptOf(form, 'FTS_paracaidas', 'Si'), ptOf(form, 'FTS_paracaidas', 'No')], badge: 'FTS',
       hint: 'Si marca «No», los apartados FTS se dejan en blanco.' },
     { type: 'text', id: 'activacion', bind: 'activacion', label: 'Nº de activación (si procede)', page: 0, rect: rectOf(form, 'N_activacion'),
@@ -102,10 +121,10 @@ function headerFields(form) {
   ];
 }
 function aeronaveField(form) {
-  const opts = [...MATRICE, ...MAVIC];
+  const opts = [...MATRICE, ...MAVIC, ...M4TD];
   return checkset(form, 'aeronave', 'AERONAVE', opts, opts, {
     bind: 'aeronave', layout: 'serials', fts: CON_FTS,
-    groups: [{ label: 'MATRICE 350 RTK', from: 0, to: 2 }, { label: 'MAVIC 3 THERMAL', from: 2, to: 26 }],
+    groups: [{ label: 'MATRICE 350 RTK', from: 0, to: 2 }, { label: 'MAVIC 3 THERMAL', from: 2, to: 26 }, { label: 'MATRICE 4TD', from: 26, to: 28 }],
   });
 }
 function materialField(form, id, label, extra = {}) {
@@ -126,6 +145,7 @@ const eaField = (id, label, pre) => checkset('01', id, label, EA,
   ['no_controlado', 'CTR', 'ATZ', 'FIZ', 'TSA', 'otro'].map((s) => `${pre}_${s}`),
   { otherLabel: 'Otro (especificar)', otherRect: rectOf('01', `${pre}_otro_especificar`), tag: 'STS', hint: 'Marque uno o varios' });
 
+export const BVLOS_OPT = 'BVLOS (solo categoría específica; en SORA, con paracaídas y FTS o con el Matrice 4TD)';
 const f01 = {
   id: 'f01', file: '01.pdf', short: 'Planificación operacional',
   title: 'LISTA VERIFICACIÓN PLANIFICACIÓN OPERACIONAL',
@@ -137,10 +157,10 @@ const f01 = {
     TN('01', 'descripcion', 'Descripción y objetivos', 'Cuadro de texto 2', { multiline: true }),
     TN('01', 'fechas', 'Fechas y horas previstas', 'Cuadro de texto 3', { hint: 'Periodo, o fecha/s con hora o intervalo' }),
     TN('01', 'personal', 'Personal necesario', 'Cuadro de texto 4', { choices: ['Piloto', 'Piloto + observador', 'Piloto + observadores'] }),
-    { type: 'radio', id: 'tipoVuelo', label: 'Tipo de vuelo', options: ['VLOS', 'BVLOS (solo categoría específica; en SORA, con paracaídas y FTS)'], layout: 'inline',
+    { type: 'radio', id: 'tipoVuelo', label: 'Tipo de vuelo', options: ['VLOS', BVLOS_OPT], layout: 'inline',
       page: 0, d: 8.1, pos: [ptOf('01', 'VLOS_BVLOS', 'VLOS'), ptOf('01', 'VLOS_BVLOS', 'BVLOS')] },
-    { type: 'multi', id: 'uas', label: 'UAS previsto', options: ['Mavic 3 Thermal', 'Matrice 350'], page: 0, d: 8.1,
-      pos: [ptOf('01', 'RadioGroup1a'), ptOf('01', 'RadioGroup1b')] },
+    { type: 'multi', id: 'uas', label: 'UAS previsto', options: ['Mavic 3 Thermal', 'Matrice 350', 'Matrice 4TD'], page: 0, d: 8.1,
+      pos: [ptOf('01', 'RadioGroup1a'), ptOf('01', 'RadioGroup1b'), ptOf('01', 'RadioGroup1c')] },
     materialField('01', 'medios', 'Medios materiales específicos requeridos', { hint: 'Marque los que se utilizarán' }),
     H('0.2', 'EVALUACIÓN DEL ESCENARIO DE OPERACIONES'),
     { type: 'radio', id: 'ambito', label: 'Ámbito del plan', options: ['Localización concreta', 'Zona extensa (área de vigilancia, varios términos municipales)'],
@@ -150,7 +170,7 @@ const f01 = {
       hint: 'Despegue o punto orientativo de la zona. Se rellena desde la herramienta de espacio aéreo (0.3).' }),
     H('0.3', 'ESPACIO AÉREO'),
     { type: 'airspace', id: 'airspace', label: '(Imagen ENAIRE Drones. En planes de zona extensa, la imagen debe abarcar todo el ámbito del plan)',
-      page: 0, rect: [50.6, 605.8, 494.2, 154.2], satPage: 2, satRect: [50.6, 125.5, 494.2, 174] },
+      page: 0, rect: [50.6, 610.6, 494.2, 154.2], satPage: 2, satRect: [50.6, 125.5, 494.2, 174] },
     H('0.4', 'ZONAS GEOGRÁFICAS DE UAS', SNA),
     NOTE('Marque «Sí» si planea volar en la zona geográfica de UAS. De lo contrario, marque «No». En planes de vuelo de zona extensa, si alguna zona geográfica UAS queda dentro de la zona evaluada marque «Sí» si planea volar en dicha zona, para lo cual deberá contar con los permisos, comunicaciones, autorizaciones, etc. que sean de aplicación. De lo contrario marque «No» y relacione la zona en el apartado 0.4.9. Esa zona queda excluida del vuelo.', { small: true }),
     r01('0.4.1', 'Espacio aéreo controlado y en zonas de información de vuelo (FIZ).', { bold: true, suggest: 'ctr' }),
@@ -184,7 +204,7 @@ const f01 = {
       ['0.6.1.2', 'Se define la geografía del vuelo junto con el perfil de vuelos en función del CONOPS (alcance máximo, altura máxima, VLOS/BVLOS...) y los obstáculos y orografía'],
       ['0.6.1.3', 'Se define el volumen de contingencia'],
       ['0.6.1.4', 'Se define el margen por riesgo en tierra'],
-      ['0.6.1.5', 'Se planifica la ubicación de observadores y/o asistentes (SORA Furtivismo en BVLOS: observadores obligatorios, a 500 m como máximo del piloto)'],
+      ['0.6.1.5', 'Se planifica la ubicación de observadores y/o asistentes (SORA Furtivismo en BVLOS: observadores obligatorios, a 500 m como máximo del piloto; Matrice 4TD a más de 1 km: uno cada 500 m)'],
       ['0.6.1.6', 'Se calcula el área adyacente (hoja Excel «Cálculo Área Adyacente» de AESA, MO 4.3.1.3)'],
       ['0.6.1.7', 'La densidad de población en la geografía de vuelo y el área adyacente se ajustan al ConOps'],
       ['0.6.1.8', 'Se representan en un plano el modelo semántico y el área adyacente, con la posición del piloto y punto de despegue («H») (apartados 0.7 y 0.8)'],
@@ -193,7 +213,7 @@ const f01 = {
       ['0.6.1.11', 'Se comprueba que no hay eventos ni reuniones de personas programados en el área adyacente en la fecha de la operación (MO 4.3.1.6)'],
       ['0.6.1.12', 'Se definen las zonas de despegue/aterrizaje y de aterrizaje de emergencia y, si el ConOps lo exige, la zona terrestre controlada y el control de accesos'],
     ].map(([c, l]) => r01(c, l, { sub: true, tag: 'STS' })),
-    r01('0.6.1.13', 'El UAS previsto lleva paracaídas y FTS operativos: sin despliegues pendientes de revisión y con el POD (cápsula del paracaídas) dentro de su vida útil', { sub: true, tag: 'FTS' }),
+    r01('0.6.1.13', 'Mavic 3/Matrice 350: paracaídas y FTS operativos, sin despliegues pendientes de revisión y con el POD dentro de su vida útil. Matrice 4TD: FTS de clase C6 y dongle 4G operativos, cobertura 4G y geocaging conforme a la geografía de vuelo (máx. 2.000 m)', { sub: true, tag: 'FTS' }),
     SUB('0.6.2', 'NOTAM (para todas las categorías)', SNA),
     r01('0.6.2.1', 'Se revisan los NOTAM activos y no existen limitaciones a la operación', { sub: true }),
     r01('0.6.2.2', 'Si la operación debe realizarse en TSA o está condicionada a la publicación previa de NOTAM, se solicita al COOP de ENAIRE su promulgación', { sub: true }),
@@ -201,11 +221,11 @@ const f01 = {
     r01('0.6.4.1', '', { sub: true, text: { id: '0.6.4.1_txt', label: 'Otras limitaciones (especificar)', rect: rectOf('01', 'Cuadro de texto 8'), multiline: true, requiredUnless: 'N/A' } }),
     H('0.7', 'MODELO SEMÁNTICO (MO 4.3.1.2)', null, { tag: 'STS' }),
     { type: 'semantic', id: 'ms', label: 'Modelo semántico', tag: 'STS', page: 3,
-      refCheck: ptOf('01', 'MS_valores_referencia'),
+      refCheck: { C5: ptOf('01', 'MS_valores_referencia'), C6: ptOf('01', 'MS_valores_referencia_4TD') },
       rects: { dist: rectOf('01', 'MS_distancia_max'), hfg: rectOf('01', 'MS_HFG'), scv: rectOf('01', 'MS_SCV'), hcv: rectOf('01', 'MS_HCV'),
         sgrb: rectOf('01', 'MS_SGRB'), ady: rectOf('01', 'MS_area_adyacente'), vel: rectOf('01', 'MS_velocidad') } },
     H('0.8', 'PLANO DEL MODELO SEMÁNTICO', null, { tag: 'STS' }),
-    IMG('plano', 'Plano del modelo semántico', 3, [50.6, 422, 494.2, 288.4], { tag: 'STS', generator: 'plan',
+    IMG('plano', 'Plano del modelo semántico', 3, [50.6, 536.5, 494.2, 215.2], { tag: 'STS', generator: 'plan',
       hint: 'La «H» indica la localización del piloto y el punto de despegue/aterrizaje. Concéntricos y a escala: geografía de vuelo (verde), volumen de contingencia (amarillo), margen por riesgo en tierra (rojo) y área adyacente (línea negra), además de las zonas excluidas de 0.4.9 (trama). En planes de zona extensa, represente el modelo en cada punto de despegue previsto.' }),
     H('0.9', 'RIESGO EN TIERRA (MO 4.3.1.4)', null, { tag: 'STS' }),
     { type: 'popcalc', id: 'popcalc', tag: 'STS' },
@@ -257,8 +277,8 @@ const f02 = {
     H('1', 'LUGAR DE LA OPERACIÓN'),
     SUB('1.1', 'Evaluación del área de operación y el área circundante:'),
     SUB('1.1.1', 'Terreno, obstáculos y obstrucciones', SNA),
-    r2('1.1.1.1', 'Los UAS se mantendrán en VLOS/BVLOS según perfil de vuelo. Nota: operaciones BVLOS solo en categoría específica (en los ConOps SORA, solo con UAS equipados con paracaídas y FTS)'),
-    r2('1.1.1.2', 'Los observadores están correctamente posicionados (SORA Furtivismo en BVLOS: a 500 m como máximo del piloto)'),
+    r2('1.1.1.1', 'Los UAS se mantendrán en VLOS/BVLOS según perfil de vuelo. Nota: operaciones BVLOS solo en categoría específica (en los ConOps SORA, solo con UAS equipados con paracaídas y FTS o con el Matrice 4TD con FTS de clase C6)'),
+    r2('1.1.1.2', 'Los observadores están correctamente posicionados (SORA Furtivismo en BVLOS: a 500 m como máximo del piloto; con el Matrice 4TD a más de 1 km, un observador cada 500 m)'),
     r2('1.1.1.3', 'Se ha realizado una evaluación del cumplimiento entre la visibilidad y el alcance planificado.'),
     SUB('1.1.7', 'Si la operación se lleva a cabo próxima a aeropuertos, aeródromos y helipuertos', SNA),
     r2('1.1.7.1', 'Se han aplicado los condicionantes acordados con el gestor de la infraestructura (p.ej: notificación a usuarios, llamada al gestor…)'),
@@ -277,11 +297,11 @@ const f02 = {
     SUB('2.1', 'Se han comprobado las condiciones ambientales y meteorológicas', SNA),
     r2('2.1.1', 'Las condiciones meteorológicas no exceden los máximos previstos por el operador y/o por el fabricante del UAS para llevar a cabo la operación'),
     r2('2.1.2', 'Índice Kp menor de 5 y número de satélites GNSS y calidad de la señal adecuados (MO 4.3.2.5)'),
-    r2('2.1.3', 'La temperatura está dentro de los límites de uso del paracaídas y el FTS (Mavic 3: de −5 °C a 40 °C; Matrice 350, FTS: de −15 °C a 40 °C)', { tag: 'FTS' }),
+    r2('2.1.3', 'La temperatura está dentro de los límites de uso del paracaídas y el FTS (Mavic 3: de −5 °C a 40 °C; Matrice 350, FTS: de −15 °C a 40 °C; Matrice 4TD: de −20 °C a 50 °C, límites de la aeronave)', { tag: 'FTS' }),
     H('3', 'PERSONAL'),
     SUB('3.1', 'Se dispone del número mínimo de miembros de la tripulación necesarios para realizar la operación', SNA),
     r2('3.1.1', 'El personal conoce sus funciones y responsabilidades dentro de la operación prevista'),
-    r2('3.1.2', 'La tripulación tiene las titulaciones y la formación que exige el ConOps (STS teórico-práctico y radiofonista; en SORA LCI y Furtivismo, piloto de la Unidad de Drones con la formación interna del ConOps; en BVLOS, formación en paracaídas y FTS)', { tag: 'STS' }),
+    r2('3.1.2', 'La tripulación tiene las titulaciones y la formación que exige el ConOps (STS teórico-práctico y radiofonista; en SORA LCI y Furtivismo, piloto de la Unidad de Drones con la formación interna del ConOps; en BVLOS, formación en paracaídas y FTS o, con el Matrice 4TD, en su FTS de clase C6)', { tag: 'STS' }),
     H('4', 'PROCEDIMIENTOS DE COMUNICACIÓN', SNA),
     r2('4.1', 'Se dispone de los procedimientos y equipos requeridos para la comunicación entre el personal a cargo de las tareas esenciales para la operación del UAS y funcionan correctamente'),
     r2('4.2', 'Se dispone de los procedimientos y equipos requeridos para la comunicación con terceras partes cuando sea necesario y funcionan correctamente'),
@@ -293,25 +313,25 @@ const f02 = {
     H('6', 'ATENUACIONES AL RIESGO', null, { tag: 'STS' }),
     SUB('6.1', 'Atenuaciones del riesgo en tierra (GRC)', SNA, { tag: 'STS' }),
     r2('6.1.1', 'Las atenuaciones del GRC previstas en el ConOps están implementadas', { tag: 'STS' }),
-    r2('6.1.2', 'Se ha realizado la prueba del FTS en tierra (dummy ground exercise) con resultado correcto (MO 4.3.2.11; lista prevuelo UAS, apartado 13.2)', { tag: 'FTS', bold: true }),
-    r2('6.1.3', 'Tras la prueba, el paracaídas y el FTS quedan conectados, encendidos y armados para el despegue', { tag: 'FTS' }),
+    r2('6.1.2', 'Se ha realizado la prueba del FTS en tierra (dummy ground exercise) con resultado correcto (MO 4.3.2.11; lista prevuelo UAS, apartado 13.2, o 13.4 con el Matrice 4TD)', { tag: 'FTS', bold: true }),
+    r2('6.1.3', 'Tras la prueba, el paracaídas y el FTS quedan conectados, encendidos y armados para el despegue (Matrice 4TD: FTS y dongle encendidos y con señal 4G)', { tag: 'FTS' }),
     r2('6.1.4', 'Zona terrestre controlada establecida y accesos vigilados, cuando lo exija el ConOps', { tag: 'STS' }),
     SUB('6.2', 'Atenuaciones del riesgo en el aire (ARC)', SNA, { tag: 'STS' }),
     r2('6.2.1', 'Las atenuaciones del ARC previstas en el ConOps están implementadas', { tag: 'STS' }),
-    r2('6.2.2', 'Geocaging configurado en DJI Pilot 2: altura máxima 120 m AGL y distancia máxima de la geografía de vuelo', { tag: 'STS' }),
+    r2('6.2.2', 'Geocaging configurado en DJI Pilot 2: altura máxima 120 m AGL y distancia máxima de la geografía de vuelo (Matrice 4TD en los ConOps SORA: hasta 2.000 m, con su volumen de contingencia)', { tag: 'STS' }),
     r2('6.2.3', 'SORA LCI: coordinación con el Director de Extinción / COR INFOEX y confirmada la ausencia de medios aéreos tripulados', { tag: 'STS' }),
-    r2('6.2.4', 'SORA Furtivismo en BVLOS: observadores del espacio aéreo posicionados (a 500 m como máximo del piloto) y con comunicación por emisora', { tag: 'STS' }),
+    r2('6.2.4', 'SORA Furtivismo en BVLOS: observadores del espacio aéreo posicionados (a 500 m como máximo del piloto; con el Matrice 4TD a más de 1 km, uno cada 500 m) y con comunicación por emisora', { tag: 'STS' }),
     r2('6.2.5', 'Vigilancia DJI AirSense (ADS-B) activa y, donde aplique, escucha de la frecuencia de banda aérea', { tag: 'STS' }),
     H('7.', 'EL UAS ESTÁ EN CONDICIONES ADECUADAS PARA OPERAR', SNA),
     r2('7.1', 'Se han realizado las comprobaciones necesarias (checklist de la aeronave) y es apta para el vuelo'),
     H('8', 'APTITUD PARA OPERAR'),
     NOTE('8.1 La tripulación a distancia se encuentra en condiciones adecuadas para la operación y conocen las tareas a su puesto.'),
-    crew02('8.1.1', 0, 546.2, false),
-    crew02('8.1.2', 2, 578, true),
-    crew02('8.1.3', 3, 609.8, true),
+    crew02('8.1.1', 0, 572.1, false),
+    crew02('8.1.2', 2, 603.9, true),
+    crew02('8.1.3', 3, 635.7, true),
     H('', 'APROBACIÓN DEL PILOTO A DISTANCIA'),
     TN('02', 'piloto', 'Nombre y apellidos', 'Cuadro de texto 1_4', { autofill: 'agent' }),
-    SIG('firmaPiloto', 'Firma', 2, [393, 675.3, 151, 29.2]),
+    SIG('firmaPiloto', 'Firma', 2, [393, 701.2, 151, 29.2]),
   ],
 };
 
@@ -351,26 +371,37 @@ const f03 = {
     r3('11.1', 'Datos cargados'), r3('11.2', 'Transmisión de datos'),
     H('12.', 'Sistema de geoconsciencia', CIN),
     r3('12.1', 'Información actualizada'), r3('12.2', 'Sistema activado'),
-    H('13.', 'CONOPS: paracaídas y sistema de terminación de vuelo (FTS) Dronavia Kronos', CIN, { tag: 'FTS' }),
-    SUB('13.1', 'Inspección prevuelo del paracaídas y del FTS (SORA, apartado 9.2.1)', null, { tag: 'FTS' }),
-    r3('13.1.1', 'Paracaídas en buen estado general, sin daños ni mal funcionamiento', { tag: 'FTS' }),
-    r3('13.1.2', 'Sistema de terminación de vuelo (FTS) en buen estado; tras el encendido, su LED no queda en rojo fijo', { tag: 'FTS' }),
-    r3('13.1.3', 'Fijaciones. Mavic 3: clip insertado en el soporte adhesivo y eslinga sujeta bajo los brazos delanteros, sin holguras que puedan tocar las hélices. Matrice 350: cierres de las baterías bloqueados y baterías y módulos FTS completamente insertados', { tag: 'FTS' }),
-    r3('13.1.4', 'Los soportes y módulos no obstruyen el campo de visión de ningún sensor del dron', { tag: 'FTS' }),
-    r3('13.1.5', 'Batería del paracaídas con carga suficiente (parpadeos al pulsar el botón de inicialización: 1 = 25 %, 2 = 50 %, 3 = 75 %, 4 = 100 %)', { tag: 'FTS' }),
-    r3('13.1.6', 'POD (cápsula del paracaídas) dentro de su vida útil.', { tag: 'FTS',
-      text: { id: '13.1.6_cad', label: 'Fecha de caducidad', rect: rectOf('03', 'Caducidad_POD'), date: true, requiredUnless: 'N/A' } }),
-    SUB('13.2', 'Prueba del FTS en tierra (dummy ground exercise) antes de cada operación (MO 4.3.2.11)', null, { tag: 'FTS' }),
-    NOTE('ADVERTENCIA: durante toda la prueba el paracaídas debe permanecer APAGADO. En el Matrice 350, desconecte el cable que une el paracaídas al dron; de lo contrario, el paracaídas puede desplegarse de forma accidental.', { warn: true, tag: 'FTS' }),
-    r3('13.2.1', 'Paso 1. Preparación. Mavic 3: hélices retiradas. Matrice 350: cable de enlace del paracaídas desconectado y paracaídas apagado (comprobado de nuevo)', { tag: 'FTS' }),
-    r3('13.2.2', 'Paso 2. Encendido: dron (el FTS se enciende solo), radiocontrol DJI y control remoto Klick. Mavic 3: el LED del Klick parpadea en azul cian', { tag: 'FTS' }),
-    r3('13.2.3', 'Paso 3. Armado de motores en tierra: los cuatro motores giran y no aparece ningún mensaje de error en el radiocontrol (si no, revisar la instalación del FTS)', { tag: 'FTS' }),
-    r3('13.2.4', 'Paso 4. Corte de motores con el gatillo del Klick: los motores se detienen de inmediato y el indicador verde del Klick (y del FTS en el Matrice 350) parpadea rápidamente', { tag: 'FTS' }),
-    r3('13.2.5', 'Tras la prueba: hélices montadas (Mavic 3) o cable de enlace del paracaídas reconectado (Matrice 350), y paracaídas encendido y armado antes del despegue', { tag: 'FTS' }),
+    H('13.', 'CONOPS: paracaídas y FTS Dronavia Kronos (13.1 y 13.2) y FTS de clase C6 del Matrice 4TD (13.3 y 13.4)', CIN, { tag: 'FTS' }),
+    SUB('13.1', 'Mavic 3 y Matrice 350: inspección prevuelo del paracaídas y del FTS (SORA, apartado 9.2.1)', null, { tag: 'FTS', model: 'para' }),
+    r3('13.1.1', 'Paracaídas en buen estado general, sin daños ni mal funcionamiento', { tag: 'FTS', model: 'para' }),
+    r3('13.1.2', 'Sistema de terminación de vuelo (FTS) en buen estado; tras el encendido, su LED no queda en rojo fijo', { tag: 'FTS', model: 'para' }),
+    r3('13.1.3', 'Fijaciones. Mavic 3: clip insertado en el soporte adhesivo y eslinga sujeta bajo los brazos delanteros, sin holguras que puedan tocar las hélices. Matrice 350: cierres de las baterías bloqueados y baterías y módulos FTS completamente insertados', { tag: 'FTS', model: 'para' }),
+    r3('13.1.4', 'Los soportes y módulos no obstruyen el campo de visión de ningún sensor del dron', { tag: 'FTS', model: 'para' }),
+    r3('13.1.5', 'Batería del paracaídas con carga suficiente (parpadeos al pulsar el botón de inicialización: 1 = 25 %, 2 = 50 %, 3 = 75 %, 4 = 100 %)', { tag: 'FTS', model: 'para' }),
+    r3('13.1.6', 'POD (cápsula del paracaídas) dentro de su vida útil', { tag: 'FTS', model: 'para' }),
+    SUB('13.2', 'Mavic 3 y Matrice 350: prueba del FTS en tierra (dummy ground exercise) antes de cada operación (MO 4.3.2.11)', null, { tag: 'FTS', model: 'para' }),
+    NOTE('ADVERTENCIA: durante toda la prueba el paracaídas debe permanecer APAGADO. En el Matrice 350, desconecte el cable que une el paracaídas al dron; de lo contrario, el paracaídas puede desplegarse de forma accidental.', { warn: true, tag: 'FTS', model: 'para' }),
+    r3('13.2.1', 'Paso 1. Preparación. Mavic 3: hélices retiradas. Matrice 350: cable de enlace del paracaídas desconectado y paracaídas apagado (comprobado de nuevo)', { tag: 'FTS', model: 'para' }),
+    r3('13.2.2', 'Paso 2. Encendido: dron (el FTS se enciende solo), radiocontrol DJI y control remoto Klick. Mavic 3: el LED del Klick parpadea en azul cian', { tag: 'FTS', model: 'para' }),
+    r3('13.2.3', 'Paso 3. Armado de motores en tierra: los cuatro motores giran y no aparece ningún mensaje de error en el radiocontrol (si no, revisar la instalación del FTS)', { tag: 'FTS', model: 'para' }),
+    r3('13.2.4', 'Paso 4. Corte de motores con el gatillo del Klick: los motores se detienen de inmediato y el indicador verde del Klick (y del FTS en el Matrice 350) parpadea rápidamente', { tag: 'FTS', model: 'para' }),
+    r3('13.2.5', 'Tras la prueba: hélices montadas (Mavic 3) o cable de enlace del paracaídas reconectado (Matrice 350), y paracaídas encendido y armado antes del despegue', { tag: 'FTS', model: 'para' }),
+    SUB('13.3', 'Matrice 4TD: inspección prevuelo del FTS de clase C6 (sin paracaídas)', null, { tag: 'FTS', model: '4td' }),
+    r3('13.3.1', 'Módulo FTS y Adaptador celular 2 DJI (dongle) instalados; en DJI Pilot 2 (Vista de cámara > ··· > Acerca de), FTS operativo y con señal 4G', { tag: 'FTS', model: '4td' }),
+    r3('13.3.2', 'Firmware 17.1.5 o posterior y geocaging configurado con la geografía de vuelo y el volumen de contingencia de la operación (hasta 2.000 m en los ConOps SORA)', { tag: 'FTS', model: '4td' }),
+    r3('13.3.3', 'Selector de modo de vuelo en N (obligatorio en los ConOps SORA)', { tag: 'FTS', model: '4td' }),
+    r3('13.3.4', 'Cobertura 4G en la zona de operación', { tag: 'FTS', model: '4td' }),
+    SUB('13.4', 'Matrice 4TD: prueba del FTS en tierra antes de cada operación BVLOS (MO 4.3.2.11)', null, { tag: 'FTS', model: '4td' }),
+    NOTE('ADVERTENCIA: el Matrice 4TD no lleva paracaídas. Su FTS se activa a través de la red 4G: realice la prueba con buena cobertura y sin personas en las proximidades de la aeronave.', { warn: true, tag: 'FTS', model: '4td' }),
+    r3('13.4.1', 'Paso 1. Preparación: hélices retiradas; módulo FTS y Adaptador celular 2 DJI instalados y con conexión de datos', { tag: 'FTS', model: '4td' }),
+    r3('13.4.2', 'Paso 2. Encendido: control remoto DJI RC Plus 2 Enterprise y dron; en DJI Pilot 2, FTS operativo y con señal 4G, sin mensajes de error', { tag: 'FTS', model: '4td' }),
+    r3('13.4.3', 'Paso 3. Arranque de motores en tierra con el comando de combinación de palancas (CSC): los motores giran sin mensajes de error (si no, revisar la instalación del FTS)', { tag: 'FTS', model: '4td' }),
+    r3('13.4.4', 'Paso 4. Activación manual del FTS desde un móvil en https://fh.dji.com/fts/index.html#/, verificando el dispositivo: los motores se detienen de inmediato (si no, el UAS queda inhabilitado para BVLOS)', { tag: 'FTS', model: '4td' }),
+    r3('13.4.5', 'Tras la prueba: dron y control remoto apagados, hélices montadas y prueba anotada en el registro de mantenimiento', { tag: 'FTS', model: '4td' }),
     H('14.', 'Otros elementos auxiliares del CONOPS (sistema cautivo, etc.)', CIN),
     r3('14.1', 'Otros (especificar):', { text: { id: '14.1_txt', label: 'Especificar', rect: rectOf('03', 'Otros_aux_1'), requiredUnless: 'N/A' } }),
     r3('14.2', 'Otros (especificar):', { text: { id: '14.2_txt', label: 'Especificar', rect: rectOf('03', 'Otros_aux_2'), requiredUnless: 'N/A' } }),
-    ...firmaNombre('03', 1, [120, 733.3, 424.5, 37.8]),
+    ...firmaNombre('03', 2, [120, 292.1, 424.5, 37.8]),
   ],
 };
 
@@ -394,13 +425,13 @@ const f04 = {
     SUB('', 'Elemento', SNA),
     ...['Aeronave', 'Unidad de control', 'Sensores', 'Antenas', 'Otros (generador, herramientas, manga viento, etc.)']
       .map((l, i) => r4(`2.${i + 1}`, l, `Cuadro de texto 1_${i + 14}`, SNA)),
-    H('3.', 'Sistema de paracaídas y FTS (SORA, apartados 9.2.2 a 9.5)', null, { tag: 'FTS' }),
+    H('3.', 'Sistema de paracaídas y FTS (SORA, apartados 9.2.2 a 9.5) y FTS de clase C6 (Matrice 4TD)', null, { tag: 'FTS' }),
     SUB('', 'Comprobación', CIN, { tag: 'FTS' }),
     r4('3.1', 'Integridad. Inspección de todos los componentes del paracaídas y del FTS al terminar el vuelo (o tras un despliegue).', 'Obs_3_1', CIN, { tag: 'FTS' }),
-    r4('3.2', 'Desconexión segura. Dron apagado (apaga el FTS) y control remoto Klick apagado.', 'Obs_3_2', CIN, { tag: 'FTS' }),
-    r4('3.3', 'Sin activación ni despliegue. Si lo hubo, marque «Incorrecto»: no rearmar, enviar al Jefe de la Unidad de Drones para su entrega en distribuidor certificado, UAS inhabilitado para BVLOS hasta su reposición y anotación en el libro de mantenimiento.', 'Obs_3_3', CIN, { tag: 'FTS' }),
+    r4('3.2', 'Desconexión segura. Dron apagado (apaga el FTS) y control remoto Klick apagado (el Matrice 4TD no usa Klick).', 'Obs_3_2', CIN, { tag: 'FTS' }),
+    r4('3.3', 'Sin activación ni despliegue. Si lo hubo, marque «Incorrecto»: no rearmar, enviar al Jefe de la Unidad de Drones para su entrega en distribuidor certificado, UAS inhabilitado para BVLOS hasta su reposición y anotación en el libro de mantenimiento. Matrice 4TD: inspección, limpieza y sustitución de piezas según el manual de mantenimiento de DJI, inhabilitado para BVLOS hasta su revisión.', 'Obs_3_3', CIN, { tag: 'FTS' }),
     r4('3.4', 'Almacenamiento. Lugar seco y limpio, protegido del sol directo y de la radiación UV. Temperatura: Mavic 3, de 10 a 40 °C; Matrice 350 (FTS), de 10 a 30 °C. No dejar en vehículos con calor.', 'Obs_3_4', CIN, { tag: 'FTS' }),
-    ...firmaNombre('04', 1, [120, 406.6, 424.5, 49]),
+    ...firmaNombre('04', 1, [120, 473.9, 424.5, 49]),
   ],
 };
 
@@ -432,7 +463,7 @@ const f05 = {
     r5('8.2.2.2', 'Comunicación de incidentes y accidentes a CIAIAC, previa comunicación al Jefe de Servicio'),
     SUB('8.2.3', 'Otros', SNA),
     r5('8.2.3.1', '', { text: { id: '8.2.3.1_txt', label: 'Otros (especificar)', rect: rectOf('05', 'Cuadro de texto 1'), multiline: true, requiredUnless: 'N/A' } }),
-    H('8.3', 'Sistema de paracaídas y FTS', SNA, { tag: 'FTS' }),
+    H('8.3', 'Sistema de paracaídas y FTS (Matrice 4TD: ver postvuelo UAS, 3.3)', SNA, { tag: 'FTS' }),
     r5('8.3.1', 'Se ha activado el FTS o desplegado el paracaídas durante la operación (si «Sí», cumplimente 8.3.2)', { tag: 'FTS' }),
     r5('8.3.2', 'Tras la activación o el despliegue: el sistema no se rearma, se envía al Jefe de la Unidad de Drones para su entrega en distribuidor certificado, el UAS queda inhabilitado para BVLOS hasta su reposición y se anota en el libro de mantenimiento (SORA, apdos. 9.4 y 9.5)', { tag: 'FTS' }),
     ...firmaNombre('05', 0, [120, 729.5, 424.5, 41.5]),

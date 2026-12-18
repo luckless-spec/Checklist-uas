@@ -1,4 +1,4 @@
-import { FORMS, FORM_BY_ID, applies, ESPECIFICA, SORA, MS_REF, CON_FTS } from './schema.js';
+import { FORMS, FORM_BY_ID, applies, autoNA, ESPECIFICA, SORA, MS_REFS, msRefOf, CON_FTS, BVLOS_OPT } from './schema.js';
 import { listOps, getOp, putOp, delOp, getKV, setKV } from './db.js';
 import { openSignaturePad } from './signature.js';
 import { parseCoords, formatCoords, formatEnaire, toMerc, fromMerc } from './geo.js';
@@ -78,7 +78,7 @@ export function missing(form, op = current) {
   const empty = (v) => v === undefined || v === null || String(v).trim() === '';
   const val = (f) => (f.bind ? op.common[f.bind] : d[f.id]);
   for (const f of form.fields) {
-    if (!applies(f, op)) continue;
+    if (!applies(f, op) || autoNA(f, op)) continue;
     const label = (f.code ? f.code + ' ' : '') + (f.label || f.text?.label || '');
     switch (f.type) {
       case 'radio': {
@@ -111,6 +111,7 @@ export function missing(form, op = current) {
       }
       case 'semantic': {
         const m = d[f.id] || {};
+        if (msRefOf(m)) break; // con una referencia marcada no se rellenan los valores de la operación
         for (const [k, l] of [...MS_KEYS, ['vel', 'Velocidad operacional máx.']]) {
           if (!Number.isFinite(num(m[k]))) out.push({ id: f.id, label: `0.7 ${l}` });
         }
@@ -155,27 +156,31 @@ export function warnings(form, op = current) {
   const bvlos = String(op.forms.f01.tipoVuelo || '').startsWith('BVLOS');
   if (form.id === 'f01') {
     if (bvlos && c.conops && !especifica) w.push('BVLOS solo está permitido en categoría específica.');
-    if (bvlos && sora && c.fts === 'No') w.push('En los ConOps SORA, el vuelo BVLOS exige paracaídas y FTS.');
+    if (bvlos && sora && c.fts === 'No') w.push('En los ConOps SORA, el vuelo BVLOS exige FTS (paracaídas y FTS, o Matrice 4TD con FTS de clase C6).');
     if (d.riesgoTierra === 'No (no se puede volar)' && applies({ tag: 'STS' }, op)) w.push('0.9: los valores de población no cumplen los límites → NO SE PUEDE VOLAR.');
     if (d.arcd === 'Sí (no se puede volar)' && applies({ tag: 'STS' }, op)) w.push('0.10: existe ARC-d en el área adyacente → NO SE PUEDE VOLAR.');
-    const m = d.ms || {};
-    if (sora && applies({ tag: 'STS' }, op) && !m.ref) {
+    const m = d.ms || {}, ref = msRefOf(m);
+    const uas = asArr(d.uas), solo4td = uas.length > 0 && uas.every((u) => u === 'Matrice 4TD');
+    if (sora && applies({ tag: 'STS' }, op) && !ref) {
+      const R = solo4td ? MS_REFS.C6 : MS_REFS.C5, cls = solo4td ? 'C6' : 'C5';
       const bad = [];
-      if (num(m.dist) > MS_REF.dist) bad.push('la distancia máxima supera 1.000 m');
-      if (num(m.hfg) > MS_REF.hfg) bad.push('la altura HFG supera 120 m');
-      if (num(m.scv) < MS_REF.scv) bad.push('la anchura SCV es menor de 105 m');
-      if (num(m.hcv) < MS_REF.hcv) bad.push('la altura HCV es menor de 145 m');
-      if (num(m.sgrb) < MS_REF.sgrb) bad.push('la anchura SGRB es menor de 200 m');
-      if (num(m.ady) < MS_REF.ady) bad.push('el área adyacente es menor de 5.000 m');
-      if (num(m.vel) > MS_REF.vel) bad.push('la velocidad supera 23 m/s');
-      if (bad.length) w.push('0.7 (SORA): ' + bad.join('; ') + '.');
+      if (num(m.dist) > R.dist) bad.push(`la distancia máxima supera ${fmtEs(R.dist)} m`);
+      if (num(m.hfg) > R.hfg) bad.push('la altura HFG supera 120 m');
+      if (num(m.scv) < R.scv) bad.push('la anchura SCV es menor de 105 m');
+      if (num(m.hcv) < R.hcv) bad.push('la altura HCV es menor de 145 m');
+      if (num(m.sgrb) < R.sgrb) bad.push('la anchura SGRB es menor de 200 m');
+      if (num(m.ady) < R.ady) bad.push('el área adyacente es menor de 5.000 m');
+      if (num(m.vel) > R.vel) bad.push(`la velocidad supera ${R.vel} m/s`);
+      if (bad.length) w.push(`0.7 (SORA, referencia drones ${cls}): ` + bad.join('; ') + '.');
     }
+    if (ref === 'C6' && applies({ tag: 'STS' }, op) && uas.length && !solo4td) w.push('0.7: los valores de referencia de drones C6 solo se aplican al Matrice 4TD (en «UAS previsto» hay otros modelos).');
+    if (sora && uas.includes('Matrice 4TD') && bvlos && applies({ tag: 'STS' }, op) && ref !== 'C6' && num(m.vel) > 15) w.push('0.7: el Matrice 4TD en SORA vuela en modo N (velocidad máxima 15 m/s).');
   }
   if ((form.id === 'f03' || form.id === 'f04') && c.fts === 'Sí') {
     const sin = asArr(c.aeronave).filter((s) => !CON_FTS.includes(s));
-    if (sin.length) w.push(`Vuelo con paracaídas y FTS: ${sin.join(', ')} no figura como equipado con paracaídas y FTS.`);
+    if (sin.length) w.push(`Vuelo con FTS: ${sin.join(', ')} no figura como equipado con FTS (fondo naranja).`);
   }
-  if (c.conops && !especifica && c.fts === 'Sí') w.push('El vuelo con paracaídas y FTS se aplica a la categoría específica (ConOps SORA).');
+  if (c.conops && !especifica && c.fts === 'Sí') w.push('El vuelo con FTS se aplica a la categoría específica (ConOps SORA).');
   return w;
 }
 
@@ -229,12 +234,20 @@ async function deliver(files) {
 // --------------------------------------------------------------------------
 // Pantallas
 // --------------------------------------------------------------------------
+/** Adapta operaciones creadas con ediciones anteriores de los formatos. */
+function migrate(op) {
+  if (!op) return op;
+  const d = op.forms?.f01;
+  if (d && String(d.tipoVuelo || '').startsWith('BVLOS') && d.tipoVuelo !== BVLOS_OPT) d.tipoVuelo = BVLOS_OPT;
+  if (d?.ms?.ref === true) d.ms.ref = 'C5';
+  return op;
+}
 async function route() {
   const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   showErrors = false;
   if (parts[0] === 'ajustes') return renderSettings();
   if (parts[0] === 'op' && parts[1]) {
-    if (!current || current.id !== parts[1]) current = await getOp(parts[1]);
+    if (!current || current.id !== parts[1]) current = migrate(await getOp(parts[1]));
     if (!current) { location.hash = '#/'; return; }
     if (parts[2] && FORM_BY_ID[parts[2]]) return renderForm(FORM_BY_ID[parts[2]]);
     return renderOp();
@@ -370,7 +383,8 @@ async function exportForms(forms, merged) {
 // Formulario
 // --------------------------------------------------------------------------
 function optCols(cols) {
-  return cols ? `<div class="cols">${cols.map((c) => `<span>${esc(c)}</span>`).join('')}</div>` : '';
+  const SHORT = { Correcto: 'Corr.', Incorrecto: 'Incorr.' };
+  return cols ? `<div class="cols">${cols.map((c) => `<span title="${esc(c)}">${SHORT[c] ? `<b class="lg">${esc(c)}</b><b class="sm">${SHORT[c]}</b>` : esc(c)}</span>`).join('')}</div>` : '';
 }
 function radioCircles(form, f, cls = 'opts') {
   const v = getVal(form, f);
@@ -380,19 +394,20 @@ function radioCircles(form, f, cls = 'opts') {
 const tagBadge = (t) => (t ? `<b class="tag tag-${t.toLowerCase()}">${t}</b>` : '');
 const hintHtml = (f) => (f.hint ? `<small class="hint">${esc(f.hint)}</small>` : '');
 function naReason(f) {
-  return f.tag === 'STS' ? 'solo categoría específica: en A1/A3 y A2 se deja en blanco' : 'solo vuelos con paracaídas y FTS: se deja en blanco';
+  return f.tag === 'STS' ? 'solo categoría específica: en A1/A3 y A2 se deja en blanco' : 'solo vuelos con FTS: se deja en blanco';
 }
 
 function checklistHtml(form, f) {
   const d = current.forms[form.id];
   const sel = selOf(f, d, current.common);
   if (f.layout === 'serials') {
-    const uas = asArr(current.forms.f01.uas).map((u) => u.split(' ')[0].toLowerCase());
+    const UAS_GRP = { 'Mavic 3 Thermal': 'MAVIC 3 THERMAL', 'Matrice 350': 'MATRICE 350 RTK', 'Matrice 4TD': 'MATRICE 4TD' };
+    const uas = asArr(current.forms.f01.uas).map((u) => UAS_GRP[u]).filter(Boolean);
     return `<div class="item serials" data-id="${f.id}"><div class="serials-lbl">AERONAVE<small>(marque todos los UAS que se utilicen)</small></div><div class="serials-body">${f.groups.map((g) => `
-      <div class="sg-title${uas.length && !uas.some((u) => g.label.toLowerCase().includes(u)) ? ' dim' : ''}">${esc(g.label)}</div>
+      <div class="sg-title${uas.length && !uas.includes(g.label) ? ' dim' : ''}">${esc(g.label)}</div>
       <div class="sg">${f.checklist.slice(g.from, g.to).map((o) =>
         `<button type="button" class="sn${sel.includes(o) ? ' on' : ''}${f.fts.includes(o) ? ' fts' : ''}" data-cl="${f.id}" data-o="${esc(o)}"><span>${esc(o)}</span><i></i></button>`).join('')}</div>`).join('')}
-      <small class="hint">Fondo naranja y número en negrita: UAS equipado con paracaídas y FTS (SORA LCI y Furtivismo: únicos habilitados para BVLOS).</small></div></div>`;
+      <small class="hint">Fondo naranja y número en negrita: UAS habilitado para BVLOS en SORA LCI y Furtivismo (con paracaídas y FTS, o Matrice 4TD con FTS de clase C6).</small></div></div>`;
   }
   const copy = f.copyFrom ? `<button type="button" class="link" data-copy="${f.id}">Copiar lo marcado en la ${esc(f.copyFrom.label)}</button>` : '';
   return `<div class="item text" data-id="${f.id}"><span class="tl">${tagBadge(f.tag)}${esc(f.label)}</span>${hintHtml(f)}${copy}<div class="clist">${f.checklist.map((o) =>
@@ -409,6 +424,14 @@ function fieldHtml(form, f) {
     if (f.type === 'note' || f.type === 'legend') return '';
     return `<div class="item off" data-id="${f.id}"><span class="code">${esc(f.code || '')}</span><span class="lbl">${tagBadge(f.tag)}<em>${esc(f.label ? f.label.slice(0, 70) + (f.label.length > 70 ? '…' : '') : '')}</em> <small>No procede (${naReason(f)})</small></span></div>`;
   }
+  if (autoNA(f, current)) {
+    const why = f.model === '4td' ? 'no se usa el Matrice 4TD' : 'no se usa ningún UAS con paracaídas (Mavic 3 o Matrice 350 en naranja)';
+    if (f.type === 'header' || f.type === 'subheader') {
+      return `<div class="shdr off"><span class="code">${esc(f.code)}</span><span class="lbl">${esc(f.label)} ${tagBadge(f.tag)}</span></div>`;
+    }
+    if (f.type === 'note') return '';
+    return `<div class="item off" data-id="${f.id}"><span class="code">${esc(f.code || '')}</span><span class="lbl">${tagBadge(f.tag)}<em>${esc(f.label.slice(0, 70) + (f.label.length > 70 ? '…' : ''))}</em> <small>N/A automático (${why})</small></span></div>`;
+  }
   switch (f.type) {
     case 'header': return `<div class="hdr"><span class="code">${esc(f.code)}</span><span class="lbl">${esc(f.label)} ${tagBadge(f.tag)}</span>${optCols(f.cols)}</div>`;
     case 'subheader': return `<div class="shdr"><span class="code">${esc(f.code)}</span><span class="lbl">${esc(f.label)} ${tagBadge(f.tag)}</span>${optCols(f.cols)}</div>`;
@@ -416,7 +439,7 @@ function fieldHtml(form, f) {
     case 'legend': return `<details class="legend"><summary>Cómo cumplimentar este registro</summary>
       <p><b>Sin etiqueta</b> — COMÚN. Obligatorio en todos los vuelos, cualquiera que sea la categoría (A1/A3, A2, STS y SORA). Si el apartado no procede en ese vuelo (p. ej., no hay aeródromos próximos), marque N/A.</p>
       <p>${tagBadge('STS')} SOLO CATEGORÍA ESPECÍFICA. Obligatorio solo en STS-01, STS-02, STS-NE-01, STS-NE-02, SORA LCI y SORA Furtivismo. En vuelos A1/A3 y A2 se deja en blanco (la app los oculta).</p>
-      <p>${tagBadge('FTS')} SOLO VUELOS CON PARACAÍDAS Y FTS. Obligatorio solo si el UAS vuela con paracaídas y sistema de terminación de vuelo (imprescindible en BVLOS con los ConOps SORA). En el resto de vuelos se deja en blanco (la app los oculta).</p></details>`;
+      <p>${tagBadge('FTS')} SOLO VUELOS CON FTS. Obligatorio solo si el UAS vuela con FTS, con paracaídas o sin él (Matrice 4TD, FTS de clase C6); imprescindible en BVLOS con los ConOps SORA. En el resto de vuelos se deja en blanco (la app los oculta).</p></details>`;
     case 'radio': {
       if (f.layout === 'grid4') {
         const v = getVal(form, f);
@@ -472,15 +495,17 @@ function fieldHtml(form, f) {
         ${names.length ? `<div class="zchips"><small>Añadir zona encontrada:</small>${names.map((n) => `<button type="button" class="chip" data-lz="${f.id}" data-o="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}</div>`;
     }
     case 'semantic': {
-      const m = d[f.id] || {};
-      const ro = m.ref ? 'readonly' : '';
-      const cell = (k) => `<input data-ms="${k}" value="${esc(m[k] ?? '')}" inputmode="decimal" ${ro}>`;
+      const m = d[f.id] || {}, ref = msRefOf(m);
+      const cell = (k) => ref ? `<span class="ms-ref">${fmtEs(MS_REFS[ref][k])}</span>` : `<input data-ms="${k}" value="${esc(m[k] ?? '')}" inputmode="decimal">`;
+      const refBtn = (r, txt) => `<button type="button" class="cb${ref === r ? ' on' : ''}" data-msref="${r}"><i></i><span>${txt}</span></button>`;
       return `<div class="item semantic" data-id="${f.id}">
-        <button type="button" class="cb${m.ref ? ' on' : ''}" data-msref="1"><i></i><span><b>Los valores de esta operación coinciden con los de referencia SORA LCI / Furtivismo.</b> Al marcar la casilla se copian y la velocidad operacional máxima queda fijada en 23 m/s.</span></button>
-        <table class="ms"><thead><tr><th>Distancias en metros</th><th>Referencia</th><th>Esta operación</th></tr></thead><tbody>
-        ${MS_KEYS.map(([k, l, g]) => `<tr><td><small>${esc(g)}</small><br>${esc(l)}</td><td>${MS_REF[k].toLocaleString('es-ES')}</td><td>${cell(k)}</td></tr>`).join('')}
-        <tr><td>Velocidad operacional máx. (m/s)<br><small>23 m/s como máximo</small></td><td>23</td><td>${cell('vel')}</td></tr></tbody></table>
-        <small class="hint">La geografía de vuelo no puede superar la de referencia; el volumen de contingencia, el margen por riesgo en tierra y el área adyacente no pueden ser menores. La velocidad solo puede ser inferior a 23 m/s si no se usan los valores de referencia. En STS-01/STS-02 se aplican los valores del escenario estándar.</small></div>`;
+        ${refBtn('C5', '<b>Se aplican los valores de referencia SORA LCI / Furtivismo para drones C5.</b> Velocidad operacional máxima: 23 m/s.')}
+        ${refBtn('C6', '<b>Se aplican los valores de referencia para drones C6 (Matrice 4TD).</b> Velocidad operacional máxima: 15 m/s (modo N).')}
+        <small class="hint">Si marca una referencia, en el PDF no se rellenan los valores de esta operación ni la velocidad (la app los usa para el plano 0.8 y el cálculo de población 0.9).</small>
+        <table class="ms"><thead><tr><th>Distancias en metros</th><th>Ref. C5</th><th>Ref. C6</th><th>${ref ? `Se usa (ref. ${ref})` : 'Esta operación'}</th></tr></thead><tbody>
+        ${MS_KEYS.map(([k, l, g]) => `<tr><td><small>${esc(g)}</small><br>${esc(l)}</td><td>${fmtEs(MS_REFS.C5[k])}</td><td>${fmtEs(MS_REFS.C6[k])}</td><td>${cell(k)}</td></tr>`).join('')}
+        <tr><td>Velocidad operacional máx. (m/s)<br><small>23 m/s como máximo</small></td><td>23</td><td>15</td><td>${cell('vel')}</td></tr></tbody></table>
+        <small class="hint">Rellene los valores de esta operación solo si difieren de los de referencia. La geografía de vuelo no puede superar la de referencia; el volumen de contingencia, el margen por riesgo en tierra y el área adyacente no pueden ser menores. La velocidad solo puede ser inferior a 23 m/s si no se usan los valores de referencia. En STS-01/STS-02 se aplican los valores del escenario estándar. Matrice 4TD en SORA: modo N (15 m/s).</small></div>`;
     }
     case 'image': {
       const v = d[f.id];
@@ -748,8 +773,15 @@ function bindForm(form) {
     }
     if (t.dataset.msref) {
       const m = (d.ms ||= {});
-      m.ref = !m.ref;
-      if (m.ref) Object.assign(m, Object.fromEntries(Object.entries(MS_REF).map(([k, v]) => [k, String(v)])));
+      const r = t.dataset.msref;
+      if (msRefOf(m) === r) {
+        // Al desmarcar se dejan las casillas vacías para escribir los valores propios
+        m.ref = '';
+        for (const k of Object.keys(MS_REFS.C5)) m[k] = '';
+      } else {
+        m.ref = r;
+        Object.assign(m, Object.fromEntries(Object.entries(MS_REFS[r]).map(([k, v]) => [k, String(v)])));
+      }
       save(); return rerender(form);
     }
     if (t.dataset.imgclear) { d[t.dataset.imgclear] = null; save(); return rerender(form); }

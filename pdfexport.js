@@ -1,7 +1,7 @@
 // Exportación: se escribe sobre el PDF original de cada formato, de modo que el
 // documento resultante es idéntico al oficial con las respuestas marcadas.
 import { zoneTitle } from './enaire.js';
-import { applies } from './schema.js';
+import { applies, autoNA, msRefOf } from './schema.js';
 
 const { PDFDocument, PDFName, StandardFonts, rgb } = window.PDFLib;
 
@@ -147,7 +147,7 @@ export async function buildFormPdf(form, op) {
 
   for (const field of form.fields) {
     if (!applies(field, op)) continue; // apartados STS/FTS que no proceden: en blanco
-    const v = valueOf(field, form, op);
+    const v = autoNA(field, op) ? 'N/A' : valueOf(field, form, op); // bloque FTS de un modelo que no se usa
     switch (field.type) {
       case 'radio': {
         const sel = field.multi ? (Array.isArray(v) ? v : v ? [v] : []) : [v];
@@ -181,7 +181,8 @@ export async function buildFormPdf(form, op) {
         break;
       case 'semantic': {
         const m = data[field.id] || {};
-        if (m.ref) w.cross(field.page, field.refCheck[0], field.refCheck[1]);
+        const ref = msRefOf(m);
+        if (ref) { w.cross(field.page, field.refCheck[ref][0], field.refCheck[ref][1]); break; } // «no se rellenan los valores de esta operación»
         for (const k of Object.keys(field.rects)) {
           if (m[k] !== undefined && String(m[k]).trim() !== '') w.text(field.page, field.rects[k], fmtNum(m[k]), { max: 8, min: 4, align: 'center' });
         }

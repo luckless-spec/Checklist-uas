@@ -268,3 +268,12 @@ table.ms input { padding: 6px; text-align: center; }
 .item.popcalc table.pop td:last-child { text-align: right; white-space: nowrap; }
 .item.popcalc .hint { display: block; margin-top: 6px; }
 .obs .req { color: #b00000; font-weight: 600; }
+
+/* Cabeceras de columnas: abreviadas en pantallas estrechas para que no se monten */
+.cols span b { font-weight: inherit; }
+.cols span .sm { display: none; }
+@media (max-width: 520px) {
+  .cols span .lg { display: none; }
+  .cols span .sm { display: inline; }
+  .cols span { font-size: 10px; letter-spacing: -0.2px; white-space: nowrap; }
+}

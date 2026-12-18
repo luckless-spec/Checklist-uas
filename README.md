@@ -1,6 +1,6 @@
 # Checklist UAS · Agentes del Medio Natural
 
-App web instalable (PWA) para cumplimentar los 5 formatos de verificación de vuelos UAS (Edición 3):
+App web instalable (PWA) para cumplimentar los 5 formatos de verificación de vuelos UAS (Edición 4):
 
 1. Planificación operacional (con capturas ENAIRE Drones y satélite y evaluación de zonas UAS)
 2. Prevuelo operacional
@@ -11,8 +11,10 @@ App web instalable (PWA) para cumplimentar los 5 formatos de verificación de vu
 Los PDF se exportan escribiendo sobre los formatos originales (`templates/`), por separado o todos juntos.
 No deja exportar con campos sin rellenar. Firma con el dedo. Los datos se guardan solo en el teléfono.
 
-Los apartados marcados **STS** (solo categoría específica) y **FTS** (solo vuelos con paracaídas y FTS)
-se ocultan y quedan en blanco cuando no proceden, según el CONOPS y la casilla «Vuelo con paracaídas y FTS».
+Los apartados marcados **STS** (solo categoría específica) y **FTS** (solo vuelos con FTS, con o sin paracaídas)
+se ocultan y quedan en blanco cuando no proceden, según el CONOPS y la casilla «Vuelo con FTS (con o sin paracaídas)».
+En el prevuelo UAS (03), los bloques 13.1–13.2 (paracaídas Dronavia Kronos) y 13.3–13.4 (FTS de clase C6 del Matrice 4TD)
+se imprimen como N/A automáticamente si no se usa ninguna aeronave de ese modelo.
 
 Si cambian las plantillas PDF, regenerar las posiciones con `python3 tools/gen_positions.py` (requiere `pypdf`).
 

@@ -1,4 +1,4 @@
-# Genera positions.js a partir de los campos de formulario de las plantillas PDF (Edición 3).
+# Genera positions.js a partir de los campos de formulario de las plantillas PDF (Edición 4).
 import json, sys, pypdf
 out = {}
 for form in ['01', '02', '03', '04', '05']:
@@ -27,6 +27,6 @@ for form in ['01', '02', '03', '04', '05']:
         ws.sort(key=lambda w: w['x'])
         rows.append(dict(p=pi, top=top, xs=[w['x'] for w in ws]))
     out[form] = dict(named=named, rows=rows)
-src = '// Generado por tools/gen_positions.py a partir de las plantillas (Edición 3). No editar a mano.\nexport const POS = ' + json.dumps(out, ensure_ascii=False) + ';\n'
+src = '// Generado por tools/gen_positions.py a partir de las plantillas (Edición 4). No editar a mano.\nexport const POS = ' + json.dumps(out, ensure_ascii=False) + ';\n'
 open('positions.js', 'w').write(src)
 for f, v in out.items(): print(f, len(v['named']), 'named', len(v['rows']), 'rows', [(r['p'], r['top'], len(r['xs'])) for r in v['rows']])
