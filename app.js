@@ -72,6 +72,38 @@ function setVal(form, field, v) {
 // --------------------------------------------------------------------------
 // Validación: ningún campo puede quedar sin rellenar
 // --------------------------------------------------------------------------
+// ---- Plano (0.8) y cálculo de población (0.9) desactualizados ----------------
+/** Coordenadas (0.3), distancias (0.7) y zonas excluidas (0.4.9) con las que se generan el plano y el cálculo de población. */
+function msBasis(op) {
+  const d = op.forms.f01, a = d.airspace || {}, m = d.ms || {};
+  const b = { lat: a.lat, lon: a.lon, dist: num(m.dist), scv: num(m.scv), sgrb: num(m.sgrb), ady: num(m.ady) };
+  if (a.lat == null || ![b.dist, b.scv, b.sgrb, b.ady].every(Number.isFinite)) return null;
+  b.excl = asArr(d.excluidas).map((x) => String(x || '').trim()).filter(Boolean).join('|');
+  return b;
+}
+const near = (x, y, tol) => Number.isFinite(x) && Number.isFinite(y) && Math.abs(x - y) <= tol;
+/** Radio de la zona de vuelo y del área adyacente con los valores actuales. */
+function popRadii(op) {
+  const b = msBasis(op);
+  return b ? { r3: b.dist + b.scv + b.sgrb, r4: b.dist + b.scv + b.sgrb + b.ady } : null;
+}
+function popStale(op) {
+  const p = op.forms.f01.pop, b = msBasis(op);
+  if (!p || !b) return false;
+  const { r3, r4 } = popRadii(op);
+  return !(near(p.lat, b.lat, 1e-7) && near(p.lon, b.lon, 1e-7) && near(p.r3, r3, 0.01) && near(p.r4, r4, 0.01));
+}
+/** ¿Las densidades del 0.9 siguen siendo las calculadas (no escritas a mano)? */
+function popAuto(op) {
+  const d = op.forms.f01, p = d.pop;
+  return !!p && d.densMax === fmtEs(p.maxFz, 0) && d.densMed === fmtEs(p.meanAdj, 1);
+}
+function planoStale(op) {
+  const d = op.forms.f01, pb = d.planoBasis, b = msBasis(op);
+  if (!d.plano || !pb || !b) return false;
+  return !(near(pb.lat, b.lat, 1e-7) && near(pb.lon, b.lon, 1e-7) && ['dist', 'scv', 'sgrb', 'ady'].every((k) => near(pb[k], b[k], 0.01)) && pb.excl === b.excl);
+}
+
 export function missing(form, op = current) {
   const d = op.forms[form.id];
   const out = [];
@@ -119,6 +151,10 @@ export function missing(form, op = current) {
       }
       case 'image':
         if (empty(d[f.id])) out.push({ id: f.id, label: f.label });
+        else if (f.id === 'plano' && planoStale(op)) out.push({ id: f.id, label: '0.8 Plano desactualizado (cambiaron las coordenadas, el modelo semántico o las zonas excluidas): vuelva a generarlo' });
+        break;
+      case 'popcalc':
+        if (popStale(op) && popAuto(op)) out.push({ id: f.id, label: '0.9 Cálculo de población desactualizado (cambiaron las coordenadas o el modelo semántico): vuelva a calcular' });
         break;
       case 'signature':
         if (empty(d[f.id])) out.push({ id: f.id, label: f.label });
@@ -159,6 +195,8 @@ export function warnings(form, op = current) {
     if (bvlos && sora && c.fts === 'No') w.push('En los ConOps SORA, el vuelo BVLOS exige FTS (paracaídas y FTS, o Matrice 4TD con FTS de clase C6).');
     if (d.riesgoTierra === 'No (no se puede volar)' && applies({ tag: 'STS' }, op)) w.push('0.9: los valores de población no cumplen los límites → NO SE PUEDE VOLAR.');
     if (d.arcd === 'Sí (no se puede volar)' && applies({ tag: 'STS' }, op)) w.push('0.10: existe ARC-d en el área adyacente → NO SE PUEDE VOLAR.');
+    if (applies({ tag: 'STS' }, op) && planoStale(op)) w.push('0.8: el plano se generó con otros valores (coordenadas, modelo semántico o zonas excluidas). Vuelva a generarlo.');
+    if (applies({ tag: 'STS' }, op) && popStale(op)) w.push(`0.9: las densidades se calcularon con un radio de zona de vuelo de ${fmtEs(d.pop.r3)} m; con el modelo semántico actual es de ${fmtEs(popRadii(op).r3)} m. Vuelva a calcular.`);
     const m = d.ms || {}, refs = msRefsOf(m);
     const uas = asArr(d.uas), solo4td = uas.length > 0 && uas.every((u) => u === 'Matrice 4TD');
     if (sora && applies({ tag: 'STS' }, op) && !refs.length) {
@@ -514,7 +552,8 @@ function fieldHtml(form, f) {
       const v = d[f.id];
       const gen = f.generator === 'plan' ? '<button type="button" class="btn primary" data-gen="plan">Generar plano automáticamente</button>'
         : f.generator === 'pop' ? '<button type="button" class="btn primary" data-gen="pop">Calcular y generar (JRC-GEOSTAT 2018)</button>' : '';
-      return `<div class="item image" data-id="${f.id}"><span class="tl">${tagBadge(f.tag)}${esc(f.label)}</span>${hintHtml(f)}
+      const staleImg = f.id === 'plano' && planoStale(current) ? '<div class="stalebox">⚠︎ El plano se generó con otras coordenadas, otro modelo semántico (0.7) u otras zonas excluidas (0.4.9). Vuelva a generarlo.</div>' : '';
+      return `<div class="item image" data-id="${f.id}"><span class="tl">${tagBadge(f.tag)}${esc(f.label)}</span>${hintHtml(f)}${staleImg}
         <div class="as-img">${v ? `<img src="${v}" alt="">` : '<div class="ph">Sin imagen</div>'}</div>
         <div class="row-btns">${gen}<label class="btn ghost file-btn">📷 Subir imagen<input type="file" accept="image/*" data-img="${f.id}" hidden></label>
         ${v ? `<button type="button" class="btn ghost" data-imgclear="${f.id}">Quitar</button>` : ''}</div></div>`;
@@ -553,11 +592,14 @@ function fieldHtml(form, f) {
     case 'popcalc': {
       const p = current.forms.f01.pop;
       const n1 = (v) => fmtEs(v, 1);
+      const stale = popStale(current), rr = popRadii(current);
+      const fz = p && p.ms ? `geografía ${n1(p.ms.dist)} + contingencia ${n1(p.ms.scv)} + margen por riesgo en tierra ${n1(p.ms.sgrb)} = radio ${n1(p.r3)} m` : p ? `radio ${n1(p.r3)} m` : '';
       return `<div class="item popcalc" data-id="${f.id}">
+        ${stale ? `<div class="stalebox">⚠︎ Este cálculo se hizo con una zona de vuelo de ${n1(p.r3)} m de radio, pero con las coordenadas y el modelo semántico actuales la zona de vuelo tiene ${n1(rr.r3)} m (y el área adyacente llega a ${n1(rr.r4)} m). Pulse «Volver a calcular».${popAuto(current) ? '' : ' (Las densidades escritas a mano no se cambian hasta que vuelva a calcular.)'}</div>` : ''}
         <p class="small">La aplicación calcula las densidades con la malla oficial de población <b>JRC-GEOSTAT 2018</b> (Eurostat, celdas de 1 km²), incluida en la app y válida sin conexión para Extremadura y su entorno (≈15 km). Usa las coordenadas de 0.3 y las distancias del modelo semántico (0.7): zona de vuelo = geografía + contingencia + margen por riesgo en tierra; área adyacente = corona exterior con la anchura indicada en 0.7. Rellena las dos densidades, la fuente y las dos capturas; el mapa base requiere conexión.</p>
-        <button type="button" class="btn primary" data-gen="pop">Calcular densidades y generar capturas</button>
+        <button type="button" class="btn primary" data-gen="pop">${p ? 'Volver a calcular densidades y capturas' : 'Calcular densidades y generar capturas'}</button>
         ${p ? `<table class="ms pop"><tbody>
-          <tr><td>Densidad máxima en la zona de vuelo (radio ${n1(p.r3)} m)</td><td><b>${n1(p.maxFz)}</b> hab/km²</td></tr>
+          <tr><td>Densidad máxima en la zona de vuelo (${fz})</td><td><b>${n1(p.maxFz)}</b> hab/km²</td></tr>
           <tr><td>Densidad media en el área adyacente (${n1(p.r3)}–${n1(p.r4)} m)</td><td><b>${n1(p.meanAdj)}</b> hab/km²</td></tr>
           <tr><td>Personas en el primer kilómetro del área adyacente</td><td>${n1(p.firstKm)}</td></tr>
           <tr><td>Celdas del área adyacente con más de 250 hab/km²</td><td>${p.over250} (máx. ${n1(p.maxAdj)})</td></tr>
@@ -655,6 +697,7 @@ async function generatePlan(form) {
     if (zs.length) { b.set('Descargando las zonas excluidas (ENAIRE)…'); hatch = await zoneGeometries(zs, a.lat, a.lon, r4 * 2); }
     b.set('Dibujando el plano…');
     d.plano = await renderPlan({ lat: a.lat, lon: a.lon, ms, hatch, width: 1800, height: 1800 * (f.rect[3] / f.rect[2]) });
+    d.planoBasis = msBasis(current);
     save(); b.close();
     if (excl.length > zs.length) toast('Alguna zona excluida escrita a mano no se ha podido tramar (use los botones de zonas encontradas)', true);
     rerender(form);
@@ -687,7 +730,7 @@ async function generatePop(form) {
   try {
     const res = await analyzePopulation(a.lat, a.lon, r3, r4);
     const { cells, ...summary } = res;
-    d.pop = summary;
+    d.pop = { ...summary, ms: { dist: ms.dist, scv: ms.scv, sgrb: ms.sgrb, ady: ms.ady } };
     d.densMax = fmtEs(res.maxFz, 0);
     d.densMed = fmtEs(res.meanAdj, 1);
     d.fuentePob = 'JRC-GEOSTAT 2018 (Eurostat)';
@@ -786,7 +829,7 @@ function bindForm(form) {
       }
       save(); return rerender(form);
     }
-    if (t.dataset.imgclear) { d[t.dataset.imgclear] = null; save(); return rerender(form); }
+    if (t.dataset.imgclear) { d[t.dataset.imgclear] = null; if (t.dataset.imgclear === 'plano') delete d.planoBasis; save(); return rerender(form); }
     if (t.dataset.gen === 'plan') return generatePlan(form);
     if (t.dataset.gen === 'sat') return generateSat(form);
     if (t.dataset.gen === 'pop') return generatePop(form);
@@ -822,6 +865,7 @@ function bindForm(form) {
     if (!el.dataset.img || !el.files?.[0]) return;
     try {
       d[el.dataset.img] = await fileToDataUrl(el.files[0]);
+      if (el.dataset.img === 'plano') delete d.planoBasis; // plano propio: no se comprueba
       save(); rerender(form);
     } catch (err) { toast('No se pudo leer la imagen: ' + err.message, true); }
   });
