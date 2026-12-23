@@ -15,7 +15,8 @@ export const SECCIONES = [
     { id: 'piloto-pra', grupo: 'Carné de piloto a distancia', nombre: 'Práctico', icono: 'id' },
     { id: 'radio-teo', grupo: 'Carné de radiofonista', nombre: 'Teórico', icono: 'radio' },
     { id: 'radio-pra', grupo: 'Carné de radiofonista', nombre: 'Práctico', icono: 'radio' },
-    { id: 'poliza', nombre: 'Póliza del Seguro de Responsabilidad Civil', icono: 'shield' },
+    { id: 'poliza', grupo: 'Póliza del Seguro de Responsabilidad Civil', nombre: 'Mavic 3 Thermal y Matrice 350 RTK', icono: 'shield' },
+    { id: 'poliza-m4td', grupo: 'Póliza del Seguro de Responsabilidad Civil', nombre: 'Matrice 4TD', icono: 'shield' },
   ] },
   { id: 'zona', titulo: 'Según la zona de operación', items: [
     { id: 'enp', nombre: 'Autorización para volar en Espacios Naturales Protegidos', icono: 'leaf',

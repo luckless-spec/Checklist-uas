@@ -1,6 +1,6 @@
 // Service worker: la app funciona sin conexión (formularios, firma, exportación y visor de documentación).
 // La consulta a ENAIRE y la cartografía siempre van a la red.
-const CACHE = 'uas-checklists-v24';
+const CACHE = 'uas-checklists-v25';
 const SHELL = [
   './', 'index.html', 'styles.css', 'app.js', 'schema.js', 'positions.js', 'geo.js', 'enaire.js', 'mapshot.js', 'popgrid.js', 'data/pop2018.bin',
   'pdfexport.js', 'signature.js', 'db.js', 'manifest.webmanifest', 'img/escudo.png',
