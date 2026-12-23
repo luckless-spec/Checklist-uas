@@ -28,7 +28,7 @@ export const SORA = ['SORA LCI', 'SORA Furtivismo'];
 // (flota.js), cargados con el paquete privado de documentación o escritos en Ajustes › Flota.
 const casillas = (pre, n, pad) => Array.from({ length: n }, (_, i) => `${pre}_${pad ? String(i + 1).padStart(2, '0') : i + 1}`);
 export const MATRICE = casillas('M350', 2);
-export const MAVIC = casillas('M3T', 24, true);
+export const MAVIC = casillas('M3T', 25, true); // M3T_25: fila añadida para el dron 7 (no estaba en el formato)
 export const M4TD = casillas('M4TD', 2);
 export const UAS_MODELO = { M350: 'Matrice 350 RTK', M3T: 'Mavic 3 Thermal', M4TD: 'Matrice 4TD' };
 export const UAS_SLOTS = [...MATRICE, ...MAVIC, ...M4TD].map((id, i) => ({ id, n: i + 1, modelo: UAS_MODELO[id.split('_')[0]] }));
@@ -135,7 +135,7 @@ function aeronaveField(form) {
   const opts = [...MATRICE, ...MAVIC, ...M4TD];
   return checkset(form, 'aeronave', 'AERONAVE', opts, opts, {
     bind: 'aeronave', layout: 'serials', fts: CON_FTS, uasText: POS[form].uasText,
-    groups: [{ label: 'MATRICE 350 RTK', from: 0, to: 2 }, { label: 'MAVIC 3 THERMAL', from: 2, to: 26 }, { label: 'MATRICE 4TD', from: 26, to: 28 }],
+    groups: [{ label: 'MATRICE 350 RTK', from: 0, to: 2 }, { label: 'MAVIC 3 THERMAL', from: 2, to: 2 + MAVIC.length }, { label: 'MATRICE 4TD', from: 2 + MAVIC.length, to: 4 + MAVIC.length }],
   });
 }
 function materialField(form, id, label, extra = {}) {

@@ -32,7 +32,9 @@ acuerdos con el INFOEX y coordinaciones con aeródromos, helipuertos e hidropuer
 ## Flota de drones (formatos 03 y 04)
 Los números de serie de los drones **no están en este repositorio**: ni en el código ni en las plantillas
 `templates/03.pdf` y `templates/04.pdf`, a las que se les ha quitado el texto impreso de esos números.
-Cada casilla de AERONAVE se identifica por su posición en el formulario (`M350_1`, `M3T_01`…`M3T_24`, `M4TD_1`…).
+Cada casilla de AERONAVE se identifica por su posición en el formulario (`M350_1`, `M3T_01`…`M3T_25`, `M4TD_1`…).
+La fila con `M3T_25` (dron 7) se ha añadido a las plantillas porque faltaba en el formato: es una copia de una fila de Mavic,
+con una sola casilla, y lo que queda por debajo en la página 1 baja 12,5 pt.
 - El número de serie y el número de dron de cada casilla se guardan solo en el teléfono. Llegan con el paquete
   privado de documentación (`.uasdocs`, campo `flota`) o se escriben en **Ajustes › Flota**.
 - Al rellenar los formatos 03 y 04 se ve «Dron N» y su número de serie; al exportar, la app escribe cada número
