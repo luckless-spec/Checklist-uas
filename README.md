@@ -21,7 +21,10 @@ Si cambian las plantillas PDF, regenerar las posiciones con `python3 tools/gen_p
 ## Documentación (pestaña inferior)
 Solo para consulta: no influye en las operaciones ni en los formatos. Reúne los documentos que se portan en vuelo
 (registros de operador, carnés de piloto y de radiofonista, pólizas de RC (una para Mavic 3 Thermal y Matrice 350 RTK, otra para Matrice 4TD), autorización en ENP, EARO de la LER 86A,
-acuerdos con el INFOEX y coordinaciones con aeródromos, helipuertos e hidropuertos).
+acuerdos con el INFOEX, coordinaciones con aeródromos, helipuertos e hidropuertos, y el Manual de Operaciones y las ConOps).
+- Manuales y ConOps no caducan: su fila muestra la edición y revisión.
+- En los PDF de 6 páginas o más, el visor tiene una barra con la página actual (se escribe otra para ir a ella) y **Buscar**,
+  que busca en todo el texto sin distinguir mayúsculas ni tildes y lleva a la página de cada resultado.
 - Cada documento muestra su estado: **En vigor**, **Caduca pronto** (quedan 30 días o menos), **Caducado** o **Sin archivo**.
   La pestaña lleva un número rojo con los que caducan pronto o han caducado.
 - Visor a pantalla completa sin conexión (PDF con pdf.js, página a página) y botón «Presentar documentación» con los obligatorios.

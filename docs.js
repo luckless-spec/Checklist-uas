@@ -28,8 +28,15 @@ export const SECCIONES = [
     { id: 'infoex-lci', grupo: 'Acuerdo con el INFOEX', nombre: 'Lucha contra incendios', icono: 'fire',
       cuando: 'Necesario si se vuela en lucha contra incendios.' },
   ] },
+  // Va después de las coordinaciones (trasCoord). Sin caducidad: la fila muestra la edición («validez»).
+  { id: 'manuales', titulo: 'Manuales y ConOps', trasCoord: true, items: [
+    { id: 'manual-ops', nombre: 'Manual de Operaciones', icono: 'book' },
+    { id: 'conops-a2', grupo: 'ConOps', nombre: 'A2 · Categoría abierta (EASA)', icono: 'route' },
+    { id: 'conops-lci', grupo: 'ConOps', nombre: 'SORA LCI · Lucha contra incendios (No EASA)', icono: 'route' },
+    { id: 'conops-furtivismo', grupo: 'ConOps', nombre: 'SORA Furtivismo · Lucha contra el furtivismo (No EASA)', icono: 'route' },
+  ] },
 ];
-const FIJOS = SECCIONES.flatMap((s) => s.items.map((it) => ({ ...it, seccion: s.id })));
+const FIJOS = SECCIONES.flatMap((s) => s.items.map((it) => ({ ...it, seccion: s.id, trasCoord: !!s.trasCoord })));
 const FIJO = Object.fromEntries(FIJOS.map((it) => [it.id, it]));
 export const TIPOS_COORD = ['Aeródromo', 'Helipuerto', 'Hidropuerto'];
 const ICONO_TIPO = { 'Aeródromo': 'plane', 'Helipuerto': 'heli', 'Hidropuerto': 'hidro' };
@@ -54,6 +61,9 @@ const ICONOS = {
   file: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>',
   ops: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9zM9 11h6M9 15h6"/>',
   folder: '<path d="M3 6h6l2 2h10v11H3z"/>',
+  book: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H19v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 21H19v-3M8 7.5h7M8 11h5"/>',
+  route: '<circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="6" r="2.2"/><path d="M8.2 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.8"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
 };
 const svg = (k, size = 20, sw = 1.8) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONOS[k]}</svg>`;
 
@@ -97,7 +107,8 @@ async function cargar() {
 }
 /** Documentos en el orden de la pestaña (los fijos aunque no tengan archivo). */
 function enOrden({ by, coords }) {
-  return [...FIJOS.map((f) => by[f.id] || { id: f.id, slot: f.id, files: [] }), ...coords];
+  const fijo = (f) => by[f.id] || { id: f.id, slot: f.id, files: [] };
+  return [...FIJOS.filter((f) => !f.trasCoord).map(fijo), ...coords, ...FIJOS.filter((f) => f.trasCoord).map(fijo)];
 }
 
 /** Número de avisos para la pestaña: documentos caducados o que caducan en 30 días o menos. */
@@ -201,7 +212,7 @@ async function renderLista(app) {
       ${hayOblig ? `<a class="btn primary big dpresent" href="#/docs/presentar/">${svg('present', 22)}Presentar documentación</a>`
         : `<button class="btn primary big dpresent" disabled>${svg('present', 22)}Presentar documentación</button>`}
       <p class="small muted">Abre a pantalla completa los documentos obligatorios, uno tras otro. Los archivos están en este teléfono y se ven sin cobertura.</p>
-      ${SECCIONES.map((s) => `<h2 class="sec">${esc(s.titulo)}</h2><div class="dcard">${seccionHtml(s, data.by)}</div>`).join('')}
+      ${SECCIONES.filter((s) => !s.trasCoord).map((s) => `<h2 class="sec">${esc(s.titulo)}</h2><div class="dcard">${seccionHtml(s, data.by)}</div>`).join('')}
       <h2 class="sec" style="margin-bottom:2px">Coordinaciones</h2>
       <p class="small muted" style="margin:0 0 8px">Aeródromos, helipuertos e hidropuertos con coordinación.</p>
       ${data.coords.length ? `<div class="dcard">${data.coords.map((c) => filaSimple(c, {
@@ -209,6 +220,7 @@ async function renderLista(app) {
         extra: c.earo ? ' <span class="dearo">+ EARO</span>' : '',
       })).join('')}</div>` : '<p class="muted small">Todavía no hay coordinaciones.</p>'}
       <a class="dadd" href="#/docs/nueva">${svg('plus', 18, 2)}Añadir coordinación</a>
+      ${SECCIONES.filter((s) => s.trasCoord).map((s) => `<h2 class="sec">${esc(s.titulo)}</h2><div class="dcard">${seccionHtml(s, data.by)}</div>`).join('')}
       <h2 class="sec">Copia y otro teléfono</h2>
       <p class="small">Los documentos y la flota de drones (números de serie y de dron) se guardan solo en este teléfono; no se suben a GitHub, que es público. Para tenerlos en otro móvil, exporte un paquete aquí e impórtelo allí.</p>
       <div class="row-btns">
@@ -259,6 +271,7 @@ async function renderVisor(app, id, presentar) {
         <a class="dv-ib" href="#/docs" aria-label="Cerrar">${svg('close', 24, 2)}</a>
         <div class="dv-tt"><b>${esc(titulo)}</b><small>${esc([sub, `${idx + 1} de ${seq.length}`].filter(Boolean).join(' · '))}</small></div>
         <button class="dv-ib" id="dv-share" aria-label="Compartir o abrir en otra aplicación">${svg('share', 22)}</button>
+        <div class="dv-tools" id="dv-tools" hidden></div>
       </header>
       <div class="dv-pages" id="dv-pages"><p class="dv-msg">Cargando…</p></div>
       <footer class="dv-bot">
@@ -275,11 +288,12 @@ async function renderVisor(app, id, presentar) {
   window.scrollTo(0, 0);
 
   const cont = app.querySelector('#dv-pages');
-  const urls = [], pdfs = [], observers = [];
+  const urls = [], pdfs = [], observers = [], finales = [];
   let vivo = true;
   limpiar = () => {
     vivo = false;
     observers.forEach((o) => o.disconnect());
+    finales.forEach((fn) => fn());
     pdfs.forEach((p) => p.destroy().catch(() => {}));
     urls.forEach((u) => URL.revokeObjectURL(u));
   };
@@ -310,6 +324,8 @@ async function renderVisor(app, id, presentar) {
       if (!vivo) { pdf.destroy(); return; }
       pdfs.push(pdf);
       observers.push(await paginasPdf(cont, pdf, () => vivo));
+      // Documentos largos (manuales, ConOps): ir a una página y buscar texto.
+      if (archivos.length === 1 && pdf.numPages >= PAGS_HERRAMIENTAS) finales.push(herramientasPdf(app, cont, pdf, () => vivo));
     } catch (err) {
       console.error(err);
       cont.insertAdjacentHTML('beforeend', '<p class="dv-msg">No se ha podido mostrar este PDF. Use el botón de compartir para abrirlo en otra aplicación.</p>');
@@ -368,6 +384,143 @@ async function paginasPdf(cont, pdf, sigue) {
   }, { rootMargin: '1200px 0px' });
   huecos.forEach((h) => obs.observe(h));
   return obs;
+}
+
+const PAGS_HERRAMIENTAS = 6;
+const sinTildes = (c) => c.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+/**
+ * Barra del visor para PDF largos: página actual (se puede escribir otra para ir a ella) y búsqueda de texto.
+ * Devuelve la función que la desmonta.
+ */
+function herramientasPdf(app, cont, pdf, sigue) {
+  const total = pdf.numPages;
+  const bar = app.querySelector('#dv-tools');
+  const top = app.querySelector('.dv-top');
+  bar.hidden = false;
+  bar.innerHTML = `
+    <form class="dv-go" id="dv-go"><label for="dv-pn">Página</label>
+      <input id="dv-pn" inputmode="numeric" pattern="[0-9]*" enterkeyhint="go" autocomplete="off" value="1" aria-label="Ir a la página">
+      <span>de ${total}</span></form>
+    <button type="button" class="dv-bt" id="dv-bus" aria-expanded="false">${svg('search', 18, 2)}Buscar</button>
+    <div class="dv-search" id="dv-search" hidden>
+      <form class="dv-sf" id="dv-sf" role="search">
+        <input type="search" id="dv-q" placeholder="Buscar en el documento" enterkeyhint="search" autocomplete="off" aria-label="Texto que buscar">
+        <button class="dv-bt" type="submit">Buscar</button>
+        <button class="dv-ib" type="button" id="dv-sx" aria-label="Cerrar la búsqueda">${svg('close', 20, 2)}</button>
+      </form>
+      <p class="dv-sh" id="dv-sh" aria-live="polite"></p>
+      <ol class="dv-sres" id="dv-sres"></ol>
+    </div>`;
+  const pn = bar.querySelector('#dv-pn'), panel = bar.querySelector('#dv-search'), q = bar.querySelector('#dv-q');
+  const sh = bar.querySelector('#dv-sh'), lista = bar.querySelector('#dv-sres'), bBus = bar.querySelector('#dv-bus');
+  const paginas = () => cont.querySelectorAll('.dv-page');
+
+  // Tamaño real de cada página, para que los saltos caigan en su sitio aunque haya páginas apaisadas.
+  const medidas = (async () => {
+    for (let n = 2; n <= total && sigue(); n++) {
+      try {
+        const vp = (await pdf.getPage(n)).getViewport({ scale: 1 });
+        const div = cont.querySelector(`.dv-page[data-n="${n}"]`);
+        if (div) div.style.aspectRatio = `${vp.width} / ${vp.height}`;
+      } catch (e) { /* se queda con la medida de la página 1 */ }
+    }
+  })();
+
+  let actual = 1, raf = 0;
+  const alto = () => top.getBoundingClientRect().bottom;
+  const leer = () => {
+    raf = 0;
+    const y = alto() + (window.innerHeight - alto()) * 0.3;
+    let n = 1;
+    for (const div of paginas()) { if (div.getBoundingClientRect().top <= y) n = +div.dataset.n; else break; }
+    actual = n;
+    if (document.activeElement !== pn) pn.value = n;
+  };
+  const alDesplazar = () => { if (!raf) raf = requestAnimationFrame(leer); };
+  window.addEventListener('scroll', alDesplazar, { passive: true });
+
+  const ir = async (n, marcar) => {
+    n = Math.min(total, Math.max(1, n | 0));
+    await medidas;
+    if (!sigue()) return;
+    const div = cont.querySelector(`.dv-page[data-n="${n}"]`);
+    if (!div) return;
+    window.scrollTo({ top: window.scrollY + div.getBoundingClientRect().top - alto() - 8, behavior: 'auto' });
+    pn.value = n; actual = n;
+    if (marcar) { div.classList.remove('dv-hit'); void div.offsetWidth; div.classList.add('dv-hit'); }
+  };
+  pn.addEventListener('focus', () => pn.select());
+  pn.addEventListener('blur', () => { pn.value = actual; });
+  bar.querySelector('#dv-go').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const n = parseInt(pn.value, 10);
+    pn.blur();
+    if (n) ir(n); else pn.value = actual;
+  });
+
+  // Búsqueda: texto de cada página (se extrae una vez), sin distinguir mayúsculas ni tildes.
+  let textos = null, buscando = 0;
+  const abrir = (si) => {
+    panel.hidden = !si; bBus.setAttribute('aria-expanded', String(si));
+    if (si) setTimeout(() => q.focus(), 0);
+  };
+  bBus.addEventListener('click', () => abrir(panel.hidden));
+  bar.querySelector('#dv-sx').addEventListener('click', () => abrir(false));
+  const texto = async (n) => {
+    const tc = await (await pdf.getPage(n)).getTextContent();
+    return tc.items.map((it) => (it.str || '') + (it.hasEOL ? ' ' : '')).join('').replace(/\s+/g, ' ').trim();
+  };
+  bar.querySelector('#dv-sf').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const buscado = q.value.trim();
+    const aguja = [...buscado].map(sinTildes).join('');
+    lista.innerHTML = '';
+    if (aguja.length < 2) { sh.textContent = 'Escriba al menos 2 letras.'; return; }
+    q.blur();
+    const yo = ++buscando;
+    if (!textos) {
+      const t = [];
+      for (let n = 1; n <= total; n++) {
+        if (!sigue() || yo !== buscando) return;
+        if (n % 10 === 1) sh.textContent = `Leyendo el documento… página ${n} de ${total}`;
+        try { t.push(await texto(n)); } catch (e) { t.push(''); }
+      }
+      textos = t;
+    }
+    if (!sigue() || yo !== buscando) return;
+    const res = [];
+    let paginasCon = 0, totalCoinc = 0;
+    textos.forEach((orig, i) => {
+      // Texto normalizado con el índice de cada carácter en el original, para recortar el fragmento.
+      let norm = ''; const pos = [];
+      for (let k = 0; k < orig.length; k++) { const c = sinTildes(orig[k]); norm += c; for (let j = 0; j < c.length; j++) pos.push(k); }
+      let desde = 0, hay = false, idx;
+      while ((idx = norm.indexOf(aguja, desde)) !== -1) {
+        totalCoinc++; hay = true;
+        if (res.length < 200) {
+          const a = pos[idx], b = pos[idx + aguja.length - 1] + 1;
+          const ini = Math.max(0, a - 60), fin = Math.min(orig.length, b + 60);
+          res.push({ n: i + 1, antes: (ini > 0 ? '…' : '') + orig.slice(ini, a), hit: orig.slice(a, b), despues: orig.slice(b, fin) + (fin < orig.length ? '…' : '') });
+        }
+        desde = idx + aguja.length;
+      }
+      if (hay) paginasCon++;
+    });
+    if (!res.length) {
+      sh.textContent = textos.some(Boolean) ? `No aparece «${buscado}» en el documento.` : 'Este PDF no tiene texto que se pueda buscar (está escaneado).';
+      return;
+    }
+    sh.textContent = `${totalCoinc === 1 ? '1 resultado' : `${totalCoinc} resultados`} en ${paginasCon === 1 ? '1 página' : `${paginasCon} páginas`}${totalCoinc > res.length ? ` (se muestran los ${res.length} primeros)` : ''}.`;
+    lista.innerHTML = res.map((r) => `<li><button type="button" data-n="${r.n}"><b>Pág. ${r.n}</b><span>${esc(r.antes)}<mark>${esc(r.hit)}</mark>${esc(r.despues)}</span></button></li>`).join('');
+  });
+  lista.addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-n]');
+    if (!b) return;
+    abrir(false);
+    ir(+b.dataset.n, true);
+  });
+
+  return () => { window.removeEventListener('scroll', alDesplazar); if (raf) cancelAnimationFrame(raf); };
 }
 
 async function compartir(archivos, titulo) {
